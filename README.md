@@ -2,7 +2,7 @@
 
 > 面向 ColorOS 全机型的 KernelSU 模块 —— 日志、广告、OTA、冗余服务，图形界面点点开关就能关。
 
-**作者酷安主页：** <http://www.coolapk.com/u/372022>
+**作者酷安主页：** [依然爱你](https://www.coolapk.com/u/372022)
 
 ![KernelSU](https://img.shields.io/badge/KernelSU-Compatible-green?logo=android)
 ![ColorOS](https://img.shields.io/badge/ColorOS-optimize-blue)
