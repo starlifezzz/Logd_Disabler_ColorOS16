@@ -1,8 +1,8 @@
-id=coloros_optimize
+id=Logd_Disabler_ColorOS16
 name=ColorOS 优化
-version=v2.3.32
-versionCode=65
+version=v2.3.33
+versionCode=66
 author=zhangchongjie
-description=基于Web UI的ColorOS系统优化模块（v2.3.32：COS17 适配 + metamodule 补偿 + 进程取证优化）
+description=基于Web UI的ColorOS系统优化模块（v2.3.33：COS17 适配 + metamodule 补偿 + 进程取证优化）
 webui=true
 updateJson=https://raw.githubusercontent.com/starlifezzz/Logd_Disabler_ColorOS16/main/update.json

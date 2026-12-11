@@ -388,7 +388,7 @@
         <span class="crt-tag">I/O</span>
       </div>
       <div class="about-tips">
-        <div class="tip-row">备份当前全部开关与白名单到 <b>/storage/emulated/0/Download/coloros_optimize_config.json</b>，刷机/重装后可快速恢复。</div>
+        <div class="tip-row">备份当前全部开关与白名单到 <b>/storage/emulated/0/Download/coloros_optimize_config.json</b>，刷机/重装后可快速恢复。导入时也会自动读取旧版文件名 <b>coloros16_config.json</b>。</div>
       </div>
       <div class="perf-actions" style="padding:0 20px 16px">
         <mdui-button variant="tonal" icon="save_alt--outlined" @click="exportConfig()">导出配置</mdui-button>
@@ -1428,12 +1428,12 @@ var app = Vue.createApp({
     _doImportConfig: function() {
       var self = this;
       this.cfgOpBusy = true;
-      sh('cat /storage/emulated/0/Download/coloros_optimize_config.json 2>/dev/null').then(function(r) {
+      sh('f=/storage/emulated/0/Download/coloros_optimize_config.json; [ -s "$f" ] && cat "$f" || cat /storage/emulated/0/Download/coloros16_config.json 2>/dev/null').then(function(r) {
         var out = String(r.stdout || '').trim();
         if (!out) {
           self.cfgOpBusy = false;
-          self.addLog('未找到 /storage/emulated/0/Download/coloros_optimize_config.json', 'warn');
-          self.showSnack('⚠️ 未找到备份文件 coloros_optimize_config.json');
+          self.addLog('未找到备份文件：/storage/emulated/0/Download/coloros_optimize_config.json（新名）与 coloros16_config.json（旧名）均不存在或为空', 'warn');
+          self.showSnack('⚠️ 未找到备份文件（新名 / 旧名都查过了）');
           return;
         }
         var cfg = null;
@@ -2923,8 +2923,10 @@ var app = Vue.createApp({
   mounted: function() {
     var self = this;
     this.addLog('WebUI 初始化完成');
-    // 读取模块版本（module.prop）  
-    sh('cat /data/adb/modules/coloros_optimize/module.prop 2>/dev/null | grep "^version=" | head -1').then(function(r) {
+    // 读取模块版本（module.prop）
+    // id 于 2026-12-11 回退为注册 ID，安装目录变回 Logd_Disabler_ColorOS16；
+    // 过渡期可能还留着 v2.3.32 的 coloros_optimize 目录，按序取第一个存在的。
+    sh('for d in /data/adb/modules/Logd_Disabler_ColorOS16 /data/adb/modules/coloros_optimize; do v=$(grep -m1 "^version=" "$d/module.prop" 2>/dev/null); [ -n "$v" ] && { echo "$v"; break; }; done').then(function(r) {
       var m = r.stdout.match(/version=(.+)/);
       if (m) self.moduleVersion = m[1].trim();
     });

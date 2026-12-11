@@ -34,12 +34,16 @@ fi
 CONFIG_DIR="/data/adb/coloros_optimize"
 mkdir -p "$CONFIG_DIR"
 chmod 0755 "$CONFIG_DIR"
-# 【改名迁移】旧 id=Logd_Disabler_ColorOS16 的残留处理：
-#   1) 旧配置目录的 config.json / perf.json / .guide_shown 复制到新目录（仅目标缺省时）
-#   2) 旧模块目录打 disable 标记，避免新旧模块并行（bind / 禁用冲突）
+# 【id 回退迁移 2026-12-11】v2.3.32 曾把 id 改为 coloros_optimize，但官方收录要求
+#   id 与注册 ID 一致（否则 release 被判 prop-id-mismatch 直接拒收、站点数据过期）。
+#   本版 id 已回退为注册 ID Logd_Disabler_ColorOS16，安装目录随之变化，需处理两类残留：
+#   1) v2.3.32 的 coloros_optimize 模块目录 → 打 disable 标记避免新旧并行（bind/禁用双跑），
+#      并提示用户手动卸载
+#   2) 更早版本的配置目录 /data/adb/Logd_Disabler_ColorOS16 → 复制历史配置到现行目录
+#   现行配置目录 /data/adb/coloros_optimize 【保持不变】→ 开关设置不丢，无需迁移
 #   旧路径字面量必须保留：迁移要靠它们定位历史文件。
+PREV_MODULE_DIR="/data/adb/modules/coloros_optimize"
 OLD_CONFIG_DIR="/data/adb/Logd_Disabler_ColorOS16"
-OLD_MODULE_DIR="/data/adb/modules/Logd_Disabler_ColorOS16"
 if [ -d "$OLD_CONFIG_DIR" ]; then
     for _mf in config.json perf.json .guide_shown; do
         if [ -f "$OLD_CONFIG_DIR/$_mf" ] && [ ! -f "$CONFIG_DIR/$_mf" ]; then
@@ -47,10 +51,36 @@ if [ -d "$OLD_CONFIG_DIR" ]; then
         fi
     done
 fi
-if [ -d "$OLD_MODULE_DIR" ]; then
-    touch "$OLD_MODULE_DIR/disable" 2>/dev/null
-    ui_print "- ⚠️ 检测到旧模块 Logd_Disabler_ColorOS16，已置为禁用（disable 标记）"
-    ui_print "  请在 KernelSU 管理器中卸载旧模块；本模块已接管其配置"
+if [ -d "$PREV_MODULE_DIR" ] && [ "$PREV_MODULE_DIR" != "$MODPATH" ]; then
+    # 【2026-12-11 实测事故】v2.3.32 的 uninstall.sh 里有：
+    #   rm -rf "$CONFIG_DIR"          → CONFIG_DIR=/data/adb/coloros_optimize（本版共用）
+    #   rm -f  "$ORIG_STATE_FILE"     → 删包归属基线（P1 保护失效）
+    #   rm -f  "$WORK_DIR"/{service,post-fs-data,uninstall}.log
+    # 即：按"先装新版→重启→卸载旧模块"的顺序操作，旧模块卸载会把本版配置清空
+    #   （实测 43 键 → 40 键，7 个开关被恢复为默认，禁用包 120 → 67）。
+    # 处理：① 先把现行配置备份到 WORK_DIR 下的私有目录（旧卸载脚本不会碰）
+    #       ② 把旧模块的 uninstall.sh 换成安全存根，杜绝它删共用状态
+    #       ③ 打 disable 标记，避免新旧脚本并行
+    STATE_BACKUP_DIR="/data/adb/logd_disabler/.shared_state_backup"
+    mkdir -p "$STATE_BACKUP_DIR"
+    for _mf in config.json perf.json .guide_shown; do
+        [ -f "$CONFIG_DIR/$_mf" ] && cp -f "$CONFIG_DIR/$_mf" "$STATE_BACKUP_DIR/$_mf" 2>/dev/null
+    done
+    if [ -f "$PREV_MODULE_DIR/uninstall.sh" ]; then
+        cat > "$PREV_MODULE_DIR/uninstall.sh" <<'STUB'
+#!/system/bin/sh
+# 本模块（id coloros_optimize，v2.3.32）的卸载逻辑已由 ColorOS 优化 v2.3.33 接管。
+# 原脚本会 rm -rf /data/adb/coloros_optimize 并删除包归属基线，
+# 而这两个路径由新模块继续使用 → 直接卸载会清空用户设置。
+# 此处刻意留空：卸载本模块不会改动任何系统状态，回收工作由新模块的 uninstall.sh 负责。
+exit 0
+STUB
+        chmod 0755 "$PREV_MODULE_DIR/uninstall.sh" 2>/dev/null
+    fi
+    touch "$PREV_MODULE_DIR/disable" 2>/dev/null
+    ui_print "- ⚠️ 检测到 v2.3.32 遗留模块 coloros_optimize，已置为禁用"
+    ui_print "  其卸载脚本已替换为安全存根（不会删除共用配置与归属基线）"
+    ui_print "  请在 KernelSU 管理器中卸载它；配置目录 /data/adb/coloros_optimize 继续沿用"
 fi
 # 若目录本身无归属（极少数场景），避免覆盖已存在配置
 if [ ! -f "$CONFIG_DIR/config.json" ]; then

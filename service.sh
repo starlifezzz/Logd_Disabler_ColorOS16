@@ -65,6 +65,24 @@ get_keep() {
         | sed -E 's/.*: *"([^"]*)".*/\1/' | head -1
 }
 
+# ===================== 安装期备份恢复（2026-12-11） =====================
+# 背景：v2.3.32 的卸载脚本会 rm -rf /data/adb/coloros_optimize（本版共用的配置目录）
+#   并删除包归属基线。customize.sh 检测到该旧模块时，会把配置备份到
+#   /data/adb/logd_disabler/.shared_state_backup/（该目录旧卸载脚本不会删除）。
+# 这里做一次性恢复：仅当 config.json 缺失且备份存在时使用，恢复后删备份，
+#   避免影响"手动删除 config.json 即重置"的既有用法。
+STATE_BACKUP_DIR="$WORK_DIR/.shared_state_backup"
+if [ ! -f "$CONFIG" ] && [ -f "$STATE_BACKUP_DIR/config.json" ]; then
+    mkdir -p "$(dirname "$CONFIG")"
+    if cp -f "$STATE_BACKUP_DIR/config.json" "$CONFIG" 2>/dev/null; then
+        log "[迁移] config.json 丢失 → 已从安装期备份恢复（$STATE_BACKUP_DIR）"
+        rm -rf "$STATE_BACKUP_DIR" 2>/dev/null
+    fi
+elif [ -f "$CONFIG" ] && [ -d "$STATE_BACKUP_DIR" ]; then
+    # 配置完好 → 备份只在"安装后首次开机"窗口有用，用完即删，避免陈旧副本堆积
+    rm -rf "$STATE_BACKUP_DIR" 2>/dev/null
+fi
+
 # ===================== 旧属性迁移（v1.x → v2.0） =====================
 # 首次运行：若 config.json 不存在，则从旧 persist.sys.coloros16_optimize_gui.*
 # 属性一次性迁移生成，保证升级不丢用户配置。

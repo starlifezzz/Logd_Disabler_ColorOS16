@@ -48,11 +48,19 @@
 
 ## 快速开始
 
-1. KernelSU 管理器 → 模块 → 安装 `coloros_optimize.zip` → **重启**
+1. KernelSU 管理器 → 模块 → 安装本模块 zip（Releases 里的 `Logd_Disabler_ColorOS16-<versionCode>-<version>.zip`）→ **重启**
 2. 管理器里点「ColorOS 优化」打开界面
 3. 按需开关 → **再重启一次**，设置全部生效
 
 装完不想折腾？默认配置开箱即用。
+
+> **从 v2.3.32 升级**：该版曾把模块 id 改为 `coloros_optimize`（官方收录要求 id 与注册 ID 一致，已回退）。
+> 装本版后管理器里会同时出现 `coloros_optimize` 与 `Logd_Disabler_ColorOS16` 两个条目：重启一次，
+> 确认新版生效后**卸载旧的 `coloros_optimize` 条目**再重启。配置目录 `/data/adb/coloros_optimize`
+> 两版共用，开关设置不会丢。
+>
+> 安装时会自动把旧模块的 `uninstall.sh` 替换为安全存根：旧脚本原本会 `rm -rf` 这个共用配置目录
+> 并删除包归属基线，直接卸载会清空全部开关设置（v2.3.33 实测事故，120 个禁用包被恢复到 67 个）。
 
 ## 恢复与排错
 

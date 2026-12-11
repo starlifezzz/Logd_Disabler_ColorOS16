@@ -43,7 +43,7 @@ import urllib.request
 
 SRC = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 
-MODULE_ID = os.environ.get('MODULE_ID', 'coloros_optimize')
+MODULE_ID = os.environ.get('MODULE_ID', 'Logd_Disabler_ColorOS16')
 DATA_REPO = os.environ.get('DATA_REPO', 'KernelSU-Modules/repo')
 RAW_STATUS_URL = os.environ.get(
     'RAW_STATUS_URL',

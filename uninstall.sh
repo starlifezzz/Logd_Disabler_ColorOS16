@@ -191,7 +191,7 @@ umount /data/misc/bluetooth/logs 2>/dev/null
 #   只卸"带本模块标记段"的顶层；其它 hosts 模块（bindhosts 等）的层保持不动。
 #   源文件 hosts.cloud 在卸载成功后删除；若被上层压住卸不掉，留给重启清理。
 MODDIR=${0%/*}
-[ -d "$MODDIR" ] || MODDIR="/data/adb/modules/coloros_optimize"
+[ -d "$MODDIR" ] || MODDIR="/data/adb/modules/Logd_Disabler_ColorOS16"
 if [ -f "$MODDIR/cloud_hosts.sh" ]; then
     . "$MODDIR/cloud_hosts.sh"
     cloud_hosts_remove
