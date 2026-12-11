@@ -1,13 +1,13 @@
 import os, re, subprocess, zipfile, stat, sys
 SRC=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # 项目根（本脚本位于 .ci/ 下）
-OUT=os.path.join(SRC,'Logd_Disabler_ColorOS16.zip')
+OUT=os.path.join(SRC,'coloros_optimize.zip')
 
 # 排除规则照抄 zip.sh
 # 完全照抄 CI 的 -x 规则：*.git* *.github* *.lingma* .gitignore README.md
-#   Logd_Disabler_ColorOS16.zip zip.sh update.json reference/*
+#   coloros_optimize.zip zip.sh update.json reference/*
 #   .ci/* coloros.md module.yaml（v2.3.23 上架 KSU Modules：仓库元数据不进用户设备）
 EXCL_DIRS = {'.git','.github','.lingma','reference','META-INF','node_modules','__pycache__','.ci'}
-EXCL_FILES = {'Logd_Disabler_ColorOS16.zip','verify_status.sh','README.md',
+EXCL_FILES = {'coloros_optimize.zip','verify_status.sh','README.md',
               '.gitignore','zip.sh','update.json','coloros.md','module.yaml'}
 EXCL_PAT = re.compile(r'^(verify_.*|.*\.orig|.*\.bak|.*\.swp)$')
 
@@ -28,7 +28,7 @@ for root,dirs,fnames in os.walk(SRC):
         full=os.path.join(root,f)
         rel=os.path.relpath(full,SRC)
         if f in EXCL_FILES or EXCL_PAT.match(f): continue
-        if rel=='Logd_Disabler_ColorOS16.zip': continue
+        if rel=='coloros_optimize.zip': continue
         files.append(rel)
 files.sort()
 

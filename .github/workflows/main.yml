@@ -39,12 +39,12 @@ jobs:
       - name: Package module zip
         run: |
           sudo apt-get update && sudo apt-get install -y zip
-          zip -9 -r Logd_Disabler_ColorOS16.zip . \
+          zip -9 -r coloros_optimize.zip . \
             -x "*.git*" "*.github*" "*.lingma*" ".gitignore" "README.md" \
-            "Logd_Disabler_ColorOS16.zip" "zip.sh" "update.json" "reference/*" \
+            "coloros_optimize.zip" "zip.sh" "update.json" "reference/*" \
             ".ci/*" "coloros.md" "module.yaml"
           echo "--- zip contents ---"
-          unzip -l Logd_Disabler_ColorOS16.zip
+          unzip -l coloros_optimize.zip
 
       # 打包自检：必需文件缺失直接失败，防止再次漏打包
       - name: Verify zip contains required files
@@ -54,14 +54,14 @@ jobs:
                    boot-completed.sh uninstall.sh sepolicy.rule \
                    cnss_diag_off.conf cnss_diag_always_on_off.conf \
                    webroot/index.html; do
-            if unzip -l Logd_Disabler_ColorOS16.zip | grep -qE "[[:space:]](\./)?${f}\$"; then
+            if unzip -l coloros_optimize.zip | grep -qE "[[:space:]](\./)?${f}\$"; then
               echo "✅ $f"
             else
               echo "::error::zip 缺少必需文件: $f"
               FAIL=1
             fi
           done
-          if unzip -l Logd_Disabler_ColorOS16.zip | grep -qE "[[:space:]](\./)?verify_status.sh\$"; then
+          if unzip -l coloros_optimize.zip | grep -qE "[[:space:]](\./)?verify_status.sh\$"; then
             echo "::error::verify_status.sh 应已删除，不应出现在 zip 中"
             FAIL=1
           fi
@@ -80,7 +80,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: KernelSU-Modules/tools/actions/module-release@b6d340ddcd562ad482568b6e66b8d7a9c34d645e
         with:
-          zip: Logd_Disabler_ColorOS16.zip
+          zip: coloros_optimize.zip
           generate-release-notes: true
 
       # 生成 update.json：zipUrl 必须指向 action 实际产出的资产名，

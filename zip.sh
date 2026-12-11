@@ -1,1 +1,1 @@
-nix-shell -p zip --run 'rm -f Logd_Disabler_ColorOS16.zip && zip -9 -r Logd_Disabler_ColorOS16.zip . -x ".git/*" ".github/*" ".gitignore" "README.md" "Logd_Disabler_ColorOS16.zip" "zip.sh" "update.json" "reference/*" ".ci/*" "coloros.md" "module.yaml" '
+nix-shell -p zip --run 'rm -f coloros_optimize.zip && zip -9 -r coloros_optimize.zip . -x ".git/*" ".github/*" ".gitignore" "README.md" "coloros_optimize.zip" "zip.sh" "update.json" "reference/*" ".ci/*" "coloros.md" "module.yaml" '

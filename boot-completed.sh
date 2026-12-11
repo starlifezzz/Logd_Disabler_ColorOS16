@@ -2,8 +2,8 @@
 MODDIR=${0%/*}
 
 # 系统完全启动，证明没有发生 Bootloop，重置计数器
-BOOT_COUNT_FILE="/data/adb/coloros16_boot_count"
-BOOTLOOP_FLAG="/data/adb/coloros16_bootloop_flag"
+BOOT_COUNT_FILE="/data/adb/coloros_optimize_boot_count"
+BOOTLOOP_FLAG="/data/adb/coloros_optimize_bootloop_flag"
 echo "0" > "$BOOT_COUNT_FILE"
 # 【修复 2026-10-03】disable 标记只在 bootloop 自动禁用时恢复，禁止无条件自删：
 #   flag 由 post-fs-data 计数≥3 时与 disable 同时创建 → 启动成功即两者一起恢复（保留原自动治愈语义）；
@@ -40,7 +40,7 @@ fi
 # ===================== 配置读取（本文件多节共用） =====================
 # 【为什么单列】原 is_on 定义在 hosts 段内部，新增的开发者选项兜底也要用；
 #   提到公共段，避免两处各写一份判定逻辑导致不一致。
-CONFIG_FILE="/data/adb/Logd_Disabler_ColorOS16/config.json"
+CONFIG_FILE="/data/adb/coloros_optimize/config.json"
 is_on() {
     grep -qE "[\"']$1[\"'][[:space:]]*:[[:space:]]*true" "$CONFIG_FILE" 2>/dev/null
 }
@@ -88,7 +88,7 @@ fi
 #   触发，专治该窗口；白名单与 8c / uninstall 4b 完全同源。
 # 【警告】⚠️ 高风险：解除温控后机身与电池持续高温（电池/充电安全保护仍保留）。
 # 【回滚】WebUI 关闭本项重启即恢复；卸载模块由 uninstall.sh 4b 节立即回滚。
-if grep -q '"disable_thermal_control": *true' "/data/adb/Logd_Disabler_ColorOS16/config.json" 2>/dev/null; then
+if grep -q '"disable_thermal_control": *true' "/data/adb/coloros_optimize/config.json" 2>/dev/null; then
     sleep 20
     _zn=0
     for z in /sys/class/thermal/thermal_zone*; do

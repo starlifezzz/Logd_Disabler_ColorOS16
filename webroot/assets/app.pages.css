@@ -33,7 +33,7 @@
 .about-info-retro .info-row .v{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .about-tips{padding:8px 20px 16px;display:flex;flex-direction:column;gap:10px}
 /* min-width:0 允许 flex 子项收缩 + overflow-wrap 强制断词 —— 同 .agg-dep-warn 的双保险，
-   否则长路径 /storage/.../coloros16_config.json 会被 min-width:auto 撑出屏幕 */
+   否则长路径 /storage/.../coloros_optimize_config.json 会被 min-width:auto 撑出屏幕 */
 .tip-row{font-size:13px;line-height:1.6;color:rgb(var(--mdui-color-on-surface-variant));padding:10px 12px;border-radius:8px;background:rgba(var(--mdui-color-surface-container-high),.5);min-width:0;white-space:normal;overflow-wrap:anywhere;word-break:break-word}
 .tip-row b{color:rgb(var(--mdui-color-on-surface));min-width:0;overflow-wrap:anywhere;word-break:break-word}
 /* ===== 性能对比页 ===== */

@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # ============================================================
-# Logd_Disabler_ColorOS16 卸载回滚脚本（uninstall.sh）
+# ColorOS 优化 卸载回滚脚本（uninstall.sh）
 # - 按归属基线恢复被禁用的包（仅 pm enable；绝不 install-existing —— v2.3.19-fix）
 # - 恢复被修改的系统属性与内核参数
 # - 卸载 bind mount 覆盖（logd/update_engine/OTA 目录/WiFi conf/蓝牙日志 tmpfs/数据回传 7 二进制）
@@ -10,11 +10,11 @@
 # ============================================================
 
 WORK_DIR="/data/adb/logd_disabler"
-CONFIG_DIR="/data/adb/Logd_Disabler_ColorOS16"
+CONFIG_DIR="/data/adb/coloros_optimize"
 ORIG_STATE_FILE="$WORK_DIR/pkg_orig_state.txt"   # 【v2.3.19-fix】包归属基线表
 
 ui_print "======================================"
-ui_print "  Logd_Disabler_ColorOS16 回滚中..."
+ui_print "  ColorOS 优化 回滚中..."
 ui_print "======================================"
 
 log() { echo "$@" >> "$WORK_DIR/uninstall.log" 2>/dev/null; }
@@ -191,7 +191,7 @@ umount /data/misc/bluetooth/logs 2>/dev/null
 #   只卸"带本模块标记段"的顶层；其它 hosts 模块（bindhosts 等）的层保持不动。
 #   源文件 hosts.cloud 在卸载成功后删除；若被上层压住卸不掉，留给重启清理。
 MODDIR=${0%/*}
-[ -d "$MODDIR" ] || MODDIR="/data/adb/modules/Logd_Disabler_ColorOS16"
+[ -d "$MODDIR" ] || MODDIR="/data/adb/modules/coloros_optimize"
 if [ -f "$MODDIR/cloud_hosts.sh" ]; then
     . "$MODDIR/cloud_hosts.sh"
     cloud_hosts_remove
@@ -208,7 +208,7 @@ ui_print "- 恢复系统属性..."
 #   persist.sys.lockscreen_magazine
 # 旧版本写进去的残留值都是惰性的（无读取方），卸载时不再折腾，避免"看起来恢复了"的假象。
 # DevLock
-# 【注意】只清历史遗留的空属性 persist.dev.option.lock（ColorOS16 无读取方）。
+# 【注意】只清历史遗留的空属性 persist.dev.option.lock（ColorOS 无读取方）。
 #   不回写 development_settings_enabled —— 那是用户自己的开关选择，
 #   卸载模块不应替用户改回来（旧版"锁定"语义已废弃，见 service.sh 第 3 节）。
 setprop persist.dev.option.lock 0 2>/dev/null
@@ -340,8 +340,8 @@ else
     rmdir /data/vendor/wifi/buffered_wlan_logs 2>/dev/null
 fi
 # 清理 bootloop 保护文件
-rm -f /data/adb/coloros16_boot_count 2>/dev/null
-rm -f /data/adb/coloros16_bootloop_flag 2>/dev/null
+rm -f /data/adb/coloros_optimize_boot_count /data/adb/coloros16_boot_count 2>/dev/null
+rm -f /data/adb/coloros_optimize_bootloop_flag /data/adb/coloros16_bootloop_flag 2>/dev/null
 log "已删除配置目录: $CONFIG_DIR"
 # 清理 WORK_DIR 日志与临时文件
 rm -f "$WORK_DIR/service.log" 2>/dev/null

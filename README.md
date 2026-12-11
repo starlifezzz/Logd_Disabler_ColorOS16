@@ -1,14 +1,14 @@
-# ColorOS 16 优化模块
+# ColorOS 优化模块
 
-> 面向 ColorOS 16 全机型的 KernelSU 模块 —— 日志、广告、OTA、冗余服务，图形界面点点开关就能关。
+> 面向 ColorOS 全机型的 KernelSU 模块 —— 日志、广告、OTA、冗余服务，图形界面点点开关就能关。
 
 ![KernelSU](https://img.shields.io/badge/KernelSU-Compatible-green?logo=android)
-![ColorOS 16](https://img.shields.io/badge/ColorOS-16-blue)
+![ColorOS](https://img.shields.io/badge/ColorOS-optimize-blue)
 ![License](https://img.shields.io/badge/license-CC%20BY--NC--ND%204.0-blue)
 
 ## 这是什么
 
-专为 ColorOS 16 写的系统优化模块。装好后在 **KernelSU 管理器里直接打开图形界面**，想开就开、想关就关，不用碰任何配置文件。
+专为 ColorOS 写的系统优化模块。装好后在 **KernelSU 管理器里直接打开图形界面**，想开就开、想关就关，不用碰任何配置文件。
 
 配置存在模块外（**覆盖升级不丢设置**）；所有改动都是"软"的（挂载 + 禁用命令）；界面与资源全部内置，**不联网、不依赖 CDN**。
 
@@ -42,8 +42,8 @@
 
 ## 快速开始
 
-1. KernelSU 管理器 → 模块 → 安装 `Logd_Disabler_ColorOS16.zip` → **重启**
-2. 管理器里点「ColorOS 16 优化」打开界面
+1. KernelSU 管理器 → 模块 → 安装 `coloros_optimize.zip` → **重启**
+2. 管理器里点「ColorOS 优化」打开界面
 3. 按需开关 → **再重启一次**，设置全部生效
 
 装完不想折腾？默认配置开箱即用。
@@ -51,7 +51,7 @@
 ## 恢复与排错
 
 ```text
-配置  /data/adb/Logd_Disabler_ColorOS16/config.json   # 模块外目录，升级不覆盖
+配置  /data/adb/coloros_optimize/config.json   # 模块外目录，升级不覆盖
 日志  /data/adb/logd_disabler/service.log             # 界面「日志」页可直接看
       /data/adb/logd_disabler/post-fs-data.log
 ```
@@ -64,7 +64,7 @@
 
 ## 兼容性
 
-- **适配范围**：ColorOS 16 全机型（一加 / OPPO 的 Ace、数字、Find、Reno 等系列）
+- **适配范围**：ColorOS 全机型（一加 / OPPO 的 Ace、数字、Find、Reno 等系列）
 - **主力实测**：一加 Ace5（PKG110，ColorOS 16.0.3.500 CN01）
 - 其余机型走同一套包名与路径，理论通用；**未逐机型验证**，遇到差异请附日志反馈
 - **ColorOS 17**：适配测试中，不作为稳定支持范围

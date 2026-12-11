@@ -43,7 +43,7 @@ import urllib.request
 
 SRC = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 
-MODULE_ID = os.environ.get('MODULE_ID', 'Logd_Disabler_ColorOS16')
+MODULE_ID = os.environ.get('MODULE_ID', 'coloros_optimize')
 DATA_REPO = os.environ.get('DATA_REPO', 'KernelSU-Modules/repo')
 RAW_STATUS_URL = os.environ.get(
     'RAW_STATUS_URL',
@@ -486,7 +486,7 @@ def main():
                    '此时提交推送会导致版本错乱 → 先 git merge --ff-only origin/main 同步')
         expect_uj = ('https://raw.githubusercontent.com/starlifezzz/'
                      'Logd_Disabler_ColorOS16/main/update.json')
-        if MODULE_ID == 'Logd_Disabler_ColorOS16' and str(prop.get('updateJson')) != expect_uj:
+        if MODULE_ID == 'coloros_optimize' and str(prop.get('updateJson')) != expect_uj:
             warn('module.prop 的 updateJson 与预期地址不同（会改变管理器取更新的通道）')
             info('实际: %s' % prop.get('updateJson'))
     print()

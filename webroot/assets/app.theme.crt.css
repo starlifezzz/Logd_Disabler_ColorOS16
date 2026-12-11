@@ -45,7 +45,7 @@
 /* ===== C. 分组标题 / 优化计数（与基线类成对，关主题回落 .group-name/.group-count） ===== */
 [data-theme="crt"] .group-name-retro{
   font-family:var(--app-font-mono);
-  font-size:13px;font-weight:700;letter-spacing:.5px;
+  font-size:16px;font-weight:700;letter-spacing:.5px;
 }
 [data-theme="crt"] .group-count-retro{
   font-family:var(--app-font-mono);

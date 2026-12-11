@@ -1,11 +1,11 @@
 #!/system/bin/sh
 # ================================================================
-# ColorOS16 优化模块 - post-fs-data 阶段脚本
+# ColorOS 优化模块 - post-fs-data 阶段脚本
 # 执行时机：data 分区挂载后、系统服务启动前
 # ================================================================
 
 MODDIR=${0%/*}
-PROP_PREFIX="persist.sys.coloros16_optimize_gui."
+PROP_PREFIX="persist.sys.coloros16_optimize_gui."   # 旧版遗留属性前缀，仅用于 v1.x→v2.0 配置迁移读取
 WORK_DIR="/data/adb/logd_disabler"
 LOG_FILE="$WORK_DIR/post-fs-data.log"
 
@@ -29,8 +29,8 @@ log "========== post-fs-data.sh 开始执行 =========="
 # 原理：每次开机 post-fs-data.sh 执行时计数器+1；
 #       boot-completed.sh 在系统成功启动后将计数器归零；
 #       若连续3次开机计数器未被归零（bootloop）→ 自动禁用模块。
-BOOT_COUNT_FILE="/data/adb/coloros16_boot_count"
-BOOTLOOP_FLAG="/data/adb/coloros16_bootloop_flag"
+BOOT_COUNT_FILE="/data/adb/coloros_optimize_boot_count"
+BOOTLOOP_FLAG="/data/adb/coloros_optimize_bootloop_flag"
 CURRENT_COUNT=$(cat "$BOOT_COUNT_FILE" 2>/dev/null || echo 0)
 CURRENT_COUNT=$((CURRENT_COUNT + 1))
 echo "$CURRENT_COUNT" > "$BOOT_COUNT_FILE"
@@ -80,7 +80,7 @@ fi
 
 # ===================== SELinux 规则注入 =====================
 # 【关键修复】允许 late_start service 执行 pm disable-user（pm uninstall
-# 已按 coloros.md P0 铁律从模块移除——卸载类命令会致 ColorOS16 bootloop）
+# 已按 coloros.md P0 铁律从模块移除——卸载类命令会致 ColorOS bootloop）
 # 注意：正确做法是使用模块自带的 sepolicy.rule 文件（KernelSU 在
 #       post-fs-data 阶段自动加载，无需手动调用 ksud sepolicy）。
 #       KernelSU v3.2.4 的 ksud sepolicy 子命令没有 --live 参数！
@@ -102,7 +102,7 @@ fi
 # 【v2.0】配置读取：优先 config.json，旧属性作为升级迁移 fallback
 is_on() {
     local key="$1"
-    local CONFIG_FILE="/data/adb/Logd_Disabler_ColorOS16/config.json"
+    local CONFIG_FILE="/data/adb/coloros_optimize/config.json"
     if [ -f "$CONFIG_FILE" ]; then
         grep -qE "\"${key}\"[[:space:]]*:[[:space:]]*true" "$CONFIG_FILE" 2>/dev/null && return 0
         return 1

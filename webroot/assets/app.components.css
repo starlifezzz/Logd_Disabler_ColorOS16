@@ -252,9 +252,9 @@ mdui-list-item::part(body){justify-content:center;gap:0}
 .crt-boot-fill{height:100%;background:linear-gradient(90deg,#7c56a8,#9a6fd0);border-radius:100px;transition:width .25s ease;box-shadow:0 0 8px rgba(154,111,208,.55)}
 .crt-boot-pct{font-size:14px;font-weight:700;min-width:44px;text-align:right;color:#f5edf3}
 .crt-boot-status{font-size:12px;min-height:18px;position:relative;z-index:1;display:flex;align-items:center}
-/* 打字机：width 0→100% + steps，加载时跑一次 */
+/* 打字机：max-width 0→100% + steps（不能用 width：会把 span 撑满整行，光标被推到最右） */
 .crt-boot-typed{display:inline-block;max-width:100%;overflow:hidden;white-space:nowrap;vertical-align:bottom;animation:crt-boot-type 1.2s steps(20,end) forwards}
-@keyframes crt-boot-type{from{width:0}to{width:100%}}
+@keyframes crt-boot-type{from{max-width:0}to{max-width:100%}}
 /* Strange Pink 光标 */
 .crt-boot-caret{display:inline-block;width:8px;height:13px;background:#ee8fc4;margin-left:4px;vertical-align:middle;animation:crt-boot-blink 1s steps(1) infinite}
 @keyframes crt-boot-blink{50%{opacity:0}}

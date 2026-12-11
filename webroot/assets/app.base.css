@@ -34,7 +34,7 @@ body{background:rgb(var(--mdui-color-surface));color:rgb(var(--mdui-color-on-sur
 /* 父项图标与子项 item-icon 同尺寸（36px/20px），保证视觉中心在一条线上 */
 .group-ico{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:10px;background:rgba(var(--mdui-color-secondary-container),.6);color:rgb(var(--mdui-color-on-secondary-container));flex-shrink:0}
 .group-ico mdui-icon{font-size:20px}
-.group-name{font-size:14px;font-weight:600;color:rgb(var(--mdui-color-primary));flex:1}
+.group-name{font-size:16px;font-weight:600;color:rgb(var(--mdui-color-primary));flex:1}
 .group-count{font-size:12px;color:rgb(var(--mdui-color-on-surface-variant));background:rgb(var(--mdui-color-surface-variant));padding:2px 10px;border-radius:100px}
 /* ===== 列表项左侧图标 ===== */
 .item-icon{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:10px;background:rgba(var(--mdui-color-surface-container-high),.8);color:rgb(var(--mdui-color-on-surface-variant));flex-shrink:0}

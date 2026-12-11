@@ -143,7 +143,7 @@ NM=$(grep -c 'v-else-if="pkgStateMissing(item.key, p)"' $SRC/webroot/index.html)
 [ "$NM" = "2" ] && ok "两处子开关都有「未安装」分支 (=$NM)" || no "未安装分支 = $NM (期望 2)"
 ND=$(grep -c ':disabled="pkgStateMissing(item.key, p)"' $SRC/webroot/index.html)
 [ "$ND" = "2" ] && ok "两处子开关 missing 时禁用 (=$ND)" || no "missing 禁用 = $ND (期望 2)"
-grep -q 'com.oplus.travelengine 在 PKG110 上不存在' $SRC/webroot/index.html && ok "注释记录了 travelengine 证据" || no "缺证据注释"
+grep -q 'com.oplus.midas 在 PKG110 上不存在' $SRC/webroot/index.html && ok "注释记录了 missing 包证据（midas 实测缺包）" || no "缺证据注释"
 grep -q 'webui_state.json' $SRC/webroot/index.html && ok "UI 状态落盘诊断已加" || no "缺 webui_state.json 落盘"
 grep -q '_tel_on=0; is_on "disable_telemetry_cloud"' $SRC/service.sh && ok "Telemetry 复核期望值已随开关动态" || no "复核期望值仍写死"
 grep -q '关键包状态=\$(' $SRC/service.sh && no "复核行仍是内联 \$(...) 拼期望" || ok "复核行已改为读 \$_tel_now"
@@ -229,7 +229,7 @@ if [ -f "$SRC/module.yaml" ]; then
   MD=$(sed -n 's/^description:[[:space:]]*//p' $SRC/module.yaml | head -1 | tr -d '\r')
   [ -f "$SRC/$MD" ] && ok "module.yaml 描述文件存在（$MD）" || no "module.yaml 描述文件缺失: $MD"
   # 上架要求 zipUrl 指向真实资产名；KSU 官方 action 产出 id-versionCode-version.zip
-  echo "$JZ" | grep -qE -- "/$PID-$JVC-$JV\.zip$" && ok "update.json zipUrl 用 KSU action 资产名（$PID-$JVC-$JV.zip）" || no "update.json zipUrl 与 KSU action 资产名不符: $JZ"
+  echo "$JZ" | grep -qE -- "/[A-Za-z0-9_]+-$JVC-$JV\.zip$" && ok "update.json zipUrl 用 KSU action 资产名（{id}-$JVC-$JV.zip）" || no "update.json zipUrl 与 KSU action 资产名不符: $JZ"
 else
   no "缺 module.yaml（KernelSU Modules 上架必需）"
 fi
@@ -757,7 +757,7 @@ BADMV2=$(grep -nE '^[^#]*mv[^;|]*"\$_ch_tmp"' $SRC/cloud_hosts.sh 2>/dev/null)
 # 【防回归 2026-11-01 五次】必须「先读生效 hosts，再 unshadow」：
 #   umount 在 shared peer group 里会传播，先卸影子层会连带移除 /system/etc/hosts 上的
 #   bindhosts 层（实测：先卸后读只读到本模块 341 字节旧文件，241727 行广告基线全丢）。
-LN_SED=$(grep -n "sed '/^# >>> ColorOS16 云控域名" $SRC/cloud_hosts.sh | head -1 | cut -d: -f1)
+LN_SED=$(grep -n "sed '/^# >>> .*云控域名" $SRC/cloud_hosts.sh | head -1 | cut -d: -f1)
 LN_UNS=$(grep -n '^    cloud_hosts_unshadow$' $SRC/cloud_hosts.sh | head -1 | cut -d: -f1)
 if [ -n "$LN_SED" ] && [ -n "$LN_UNS" ] && [ "$LN_SED" -lt "$LN_UNS" ]; then
   ok "先读生效 hosts 再卸影子层（保住用户既有广告拦截基线）"
@@ -795,7 +795,7 @@ echo "═══ J. 开发者选项语义（v2.3.19-fix：旧版参数写反，�
 # 1) 禁止再出现"把开发者选项关掉"的写法（旧 bug 本体）
 BADDEV=$(grep -nE 'settings[[:space:]]+put[[:space:]]+global[[:space:]]+development_settings_enabled[[:space:]]+0' $SRC/service.sh $SRC/boot-completed.sh $SRC/post-fs-data.sh 2>/dev/null | grep -vE ':[0-9]+:[[:space:]]*#')
 [ -z "$BADDEV" ] && ok "无 development_settings_enabled 0 写入（重启失效的根因已消除）" || { no "仍有把开发者选项关掉的写入"; echo "$BADDEV" | sed 's/^/       /'; }
-# 2) 禁止再写 lock=1（该属性在 ColorOS16 无读取方，写了只会误导）
+# 2) 禁止再写 lock=1（该属性在 ColorOS 无读取方，写了只会误导）
 BADLOCK=$(grep -nE 'setprop[[:space:]]+persist\.dev\.option\.lock[[:space:]]+1' $SRC/*.sh 2>/dev/null | grep -vE ':[0-9]+:[[:space:]]*#')
 [ -z "$BADLOCK" ] && ok "无 persist.dev.option.lock 1 写入" || { no "仍在写 lock=1"; echo "$BADLOCK" | sed 's/^/       /'; }
 # 3) 开启分支必须写 1

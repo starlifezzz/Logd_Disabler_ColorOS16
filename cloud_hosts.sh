@@ -19,8 +19,8 @@
 #   卸载模块 → uninstall.sh 循环卸载挂载层并删除 hosts.cloud。
 # ================================================================
 
-CLOUD_HOSTS_TAG_BEGIN='# >>> ColorOS16 云控域名（本模块添加，删除本段即还原） >>>'
-CLOUD_HOSTS_TAG_END='# <<< ColorOS16 云控域名 <<<'
+CLOUD_HOSTS_TAG_BEGIN='# >>> ColorOS 优化 云控域名（本模块添加，删除本段即还原） >>>'
+CLOUD_HOSTS_TAG_END='# <<< ColorOS 优化 云控域名 <<<'
 CLOUD_HOSTS_FILE="/data/adb/logd_disabler/hosts.cloud"
 # 【为什么还要一个私有副本】实测 bindhosts 会把【它自己的】hosts bind 到本模块的
 #   hosts.cloud 路径上（mountinfo 实锤，2026-11-01）：
@@ -293,7 +293,7 @@ cloud_hosts_apply() {
     #   先读 = 把用户既有规则完整抄进合并结果，再断开传播，两边都不丢。
     _ch_tmp="$CLOUD_HOSTS_FILE.chk"
     # 剥掉本模块旧标记段（含上次挂载留下的），其余内容原样保留
-    sed '/^# >>> ColorOS16 云控域名/,/^# <<< ColorOS16 云控域名/d' /system/etc/hosts > "$_ch_tmp" 2>/dev/null
+    sed '/^# >>> .*云控域名.*>>>/,/^# <<< .*云控域名.*<<</d' /system/etc/hosts > "$_ch_tmp" 2>/dev/null
     if [ ! -s "$_ch_tmp" ]; then
         rm -f "$_ch_tmp" 2>/dev/null
         printf '127.0.0.1 localhost\n::1 localhost\n' > "$_ch_tmp"

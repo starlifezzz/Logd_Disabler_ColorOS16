@@ -5,7 +5,7 @@ const SRC=require('path').resolve(__dirname,'..');
 for(const _f of ['config.json','state.json','disabled.txt','all.txt']){
   if(!fs.existsSync(D+_f)){
     console.log('  ❌ 缺设备快照: '+D+_f);
-    console.log('     生成方法（在有 su 的设备上）: su -c "cat /data/adb/Logd_Disabler_ColorOS16/config.json" > '+D+'config.json');
+    console.log('     生成方法（在有 su 的设备上）: su -c "cat /data/adb/coloros_optimize/config.json" > '+D+'config.json');
     process.exit(1);
   }
 }
@@ -13,7 +13,7 @@ for(const _f of ['config.json','state.json','disabled.txt','all.txt']){
 for(const _f of ['config.json','state.json','disabled.txt','all.txt']){
   if(!fs.existsSync(D+_f)){
     console.log('  ❌ 缺设备快照: '+D+_f);
-    console.log('     生成方法（在有 su 的设备上）: su -c "cat /data/adb/Logd_Disabler_ColorOS16/config.json" > '+D+'config.json');
+    console.log('     生成方法（在有 su 的设备上）: su -c "cat /data/adb/coloros_optimize/config.json" > '+D+'config.json');
     process.exit(1);
   }
 }
@@ -21,7 +21,7 @@ for(const _f of ['config.json','state.json','disabled.txt','all.txt']){
 for(const _f of ['config.json','state.json','disabled.txt','all.txt']){
   if(!fs.existsSync(D+_f)){
     console.log('  ❌ 缺设备快照: '+D+_f);
-    console.log('     生成方法（在有 su 的设备上）: su -c "cat /data/adb/Logd_Disabler_ColorOS16/config.json" > '+D+'config.json');
+    console.log('     生成方法（在有 su 的设备上）: su -c "cat /data/adb/coloros_optimize/config.json" > '+D+'config.json');
     process.exit(1);
   }
 }

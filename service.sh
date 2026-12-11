@@ -1,8 +1,8 @@
 #!/system/bin/sh
 # ================================================================
-# ColorOS16 优化模块 - service.sh (late_start service)
+# ColorOS 优化模块 - service.sh (late_start service)
 # 执行时机：系统服务启动后
-# 配置来源：/data/adb/Logd_Disabler_ColorOS16/config.json
+# 配置来源：/data/adb/coloros_optimize/config.json
 #           （由 WebUI 写入，service.sh 只读执行）
 # 支持双向操作：开启时优化，关闭时恢复原状
 # v2.0 架构：30 个手写 if 块重构为"数据表 + 通用循环"，
@@ -10,7 +10,7 @@
 # ================================================================
 
 PROP_PREFIX="persist.sys.coloros16_optimize_gui."   # 仅用于旧属性迁移（v1.x 兼容）
-CONFIG="/data/adb/Logd_Disabler_ColorOS16/config.json"
+CONFIG="/data/adb/coloros_optimize/config.json"
 WORK_DIR="/data/adb/logd_disabler"
 LOG_FILE="$WORK_DIR/service.log"
 
@@ -875,7 +875,7 @@ fi
 
 # ===================== 8c. 去温控内核层（⚠️ 高风险 · 白名单 · 可还原） =====================
 # 【原理·档①】每次开机把【白名单】温控 zone 置 disabled、限频/降亮阀门【先快照后清零】。
-#        白名单只含 CPU/GPU/表面温感（含 ColorOS16 分层拟合温感 shell_front/frame/back）；
+#        白名单只含 CPU/GPU/表面温感（含 ColorOS 分层拟合温感 shell_front/frame/back）；
 #        bcl / ibat / usb / PMIC / 充电 / Modem / 相机 等 73 个安全 zone 一律不碰。
 # 【警告】解除温控后机身与电池持续高温，长期使用加速电池老化、存在鼓包风险；
 #        tsens 临界硬件断电与 PMIC OCP 属硬件层，本块无法也无意关闭。
