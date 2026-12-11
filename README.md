@@ -35,6 +35,12 @@
 > 禁用某个服务 = 对应功能停用（比如关了健康服务就不同步健康数据），详情页里都写了，按需取舍。
 
 <p align="center">
+  <img src=".github/screenshot-boot.png" width="300" alt="启动自检界面">
+  <br>
+  <sub>打开界面时的启动自检（CRT 主题，可跳过）</sub>
+</p>
+
+<p align="center">
   <img src=".github/screenshot.png" width="360" alt="WebUI 界面">
   <br>
   <sub>界面 · 系统控制与日志</sub>
