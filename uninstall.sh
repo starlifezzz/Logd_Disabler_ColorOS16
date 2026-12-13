@@ -307,13 +307,24 @@ OIFACE_ORIG="$WORK_DIR/oiface_orig.txt"
 if [ -s "$OIFACE_ORIG" ]; then
     setprop persist.sys.oiface.enable "$(cat "$OIFACE_ORIG" 2>/dev/null)"
 fi
-log "[Thermal] 卸载回滚: zone=$_tzc 回写 enabled / cooling=$_zc 按快照还原 / oiface=$(getprop persist.sys.oiface.enable 2>/dev/null)"
+# 档③：Oplus 档位表（/odm/etc/temperature_profile/sys_thermal_control_config.xml）
+#   由 post-fs-data.sh 用 bind 挂 $WORK_DIR/thermal_neutral.xml 覆盖。必须先 umount 还原，
+#   否则第 5 节清掉中和表后，bind 仍指向已删除文件（内核保留 inode，但内容成孤儿）。
+_ttx=0
+_TZC_XML="/odm/etc/temperature_profile/sys_thermal_control_config.xml"
+if grep -qF " $_TZC_XML " /proc/mounts 2>/dev/null; then
+    if umount "$_TZC_XML" 2>/dev/null; then _ttx=1; fi
+fi
+log "[Thermal] 卸载回滚: zone=$_tzc 回写 enabled / cooling=$_zc 按快照还原 / oiface=$(getprop persist.sys.oiface.enable 2>/dev/null) / 档③ 档位表 umount=$_ttx"
 rm -f "$SNAP" "$OIFACE_ORIG" 2>/dev/null
 
 # ===================== 5. 清理配置与日志 =====================
 ui_print "- 清理配置数据..."
 rm -rf "$CONFIG_DIR" 2>/dev/null
 rm -f "$WORK_DIR/dummy" 2>/dev/null
+# v2.3.36：档③ 去温控的中和表副本（umount 已在 4b 完成，这里只删文件）
+rm -f "$WORK_DIR/thermal_neutral.xml" "$WORK_DIR/thermal_neutral.xml.tmp" 2>/dev/null
+rm -f "$WORK_DIR/thermal_bind_at" 2>/dev/null
 rm -f "$ORIG_STATE_FILE" 2>/dev/null   # 清理包归属基线（回滚已完成，无残留）
 # v2.3.7：清理 WiFi persist 副本临时文件
 rm -f "$WORK_DIR/cnss_diag.persist.conf" 2>/dev/null

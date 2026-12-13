@@ -42,6 +42,16 @@ body{background:rgb(var(--mdui-color-surface));color:rgb(var(--mdui-color-on-sur
 /* ===== 底部导航栏 ===== */
 .bottom-nav{position:fixed;left:0;right:0;bottom:max(var(--safe-area-inset-bottom,0px),env(safe-area-inset-bottom,0px));z-index:200;--mdui-navigation-bar-container-shape:16px 16px 0 0}
 .bottom-nav mdui-navigation-bar-item{--mdui-navigation-bar-item-active-indicator-height:0px;--mdui-navigation-bar-item-active-indicator-width:0px;--mdui-navigation-bar-item-active-icon-size:24px}
+/* 【v2.3.35】底栏高度 80 → 68。
+   mdui 把栏高写死 height:5rem，内部几何也全在 shadow 里写死：
+     选中项   padding-top 12 + indicator 32 + label(4+16+4) + padding-bottom 12 = 80
+     未选中项 padding-top 24 + indicator 32 + label(4+16+4) + padding-bottom 0  = 80
+   ripple（点按/悬浮时那层灰色胶囊）是 shadow 内部元素、没有 part 暴露，它的 margin-top
+   恒等于 padding-top 的默认值（12 选中 / 24 未选中）。所以 padding-top 一改，灰胶囊就会
+   和图标错位 —— v2.3.34 压 padding-top:4px 实测错位 8px（`::part(container)` 改得到容器，
+   改不到 ripple）。本轮只砍 label 盒高：16+4+4=24 → 12+0+0=12，80 → 68，其余原样。 */
+.bottom-nav{height:68px}
+.bottom-nav mdui-navigation-bar-item::part(label){height:12px;margin-top:0;margin-bottom:0;font-size:10px;line-height:12px}
 .card-gap{margin-bottom:16px;display:block;width:100%;box-sizing:border-box}
 /* mdui-card 默认 inline-block，强制占满容器宽度（与功能卡片保持一致） */
 mdui-card{width:100%}
@@ -58,9 +68,9 @@ mdui-dialog::part(panel){
 }
 /* 对话框 slot=header 底部分割线 */
 mdui-dialog [slot=header]{border-bottom:1px dashed rgba(var(--mdui-color-outline-variant),.3);padding-bottom:12px}
-/* ===== 全局操作栏（一键优化/恢复） ===== */
-.global-actions{display:flex;gap:10px;padding:0 0 12px;flex-wrap:wrap}
-.global-actions mdui-button{flex:1;min-width:120px}
+/* ===== 全局操作栏（一键优化/恢复）===== */
+/* 【v2.3.35】已删除：v2.3.19 起该行就没有按钮，v2.3.35 连 div 一起移除
+   （唯一曾借用的「使用说明」入口已上移顶栏），两条规则随之成为孤儿规则，一并清掉。 */
 
 /* ===== 全局按钮弧度统一（去掉过度圆角，匹配 CRT 棱角风） ===== */
 mdui-button{--mdui-shape-corner-small:8px;--mdui-shape-corner-medium:10px;--mdui-shape-corner-large:12px}

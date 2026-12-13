@@ -99,15 +99,17 @@
   font-family:var(--app-font-mono);
 }
 [data-theme="crt"] .perf-table-retro th{
-  /* padding 必须与 app.pages.css 的 .perf-table th 保持一致(8px 6px)：
-     否则这里 10px 会覆盖回宽 padding，让收窄修复在默认 CRT 主题下失效 */
-  padding:8px 6px;text-align:left;font-size:11px;font-weight:600;
-  color:rgb(var(--mdui-color-primary));letter-spacing:1px;
+  /* 【v2.3.35】padding 必须与 app.pages.css 的 .perf-table th 保持一致(6px 5px)：
+     否则这里会覆盖回宽 padding，让收窄修复在默认 CRT 主题下失效。
+     letter-spacing 1px → .5px：日期串 10 个字符，1px 就是 10px 白宽，
+     两列多出 20px，正是竖屏首列被挤成两行的余量来源。 */
+  padding:6px 5px;text-align:left;font-size:11px;font-weight:600;
+  color:rgb(var(--mdui-color-primary));letter-spacing:.5px;
   border-bottom:2px solid rgba(var(--mdui-color-primary),.25);
   text-transform:uppercase;
 }
 [data-theme="crt"] .perf-table-retro td{
-  padding:8px 6px;font-family:var(--app-font-mono);
+  padding:6px 5px;font-family:var(--app-font-mono);
   font-size:12.5px;border-bottom:1px solid rgba(var(--mdui-color-on-surface),.06);
 }
 [data-theme="crt"] .perf-table-retro td:first-child{
@@ -117,11 +119,24 @@
 [data-theme="crt"] .perf-led-bad{box-shadow:0 0 6px #ff5f57}
 
 /* ===== H. 个人页（GitHub）：扫描线 / 机箱三灯 / 霓虹光环 / 发光文字 ===== */
-/* CRT 扫描线：极淡叠层，仅提"屏幕"质感不刺眼 */
+/* CRT 扫描线：极淡叠层，仅提"屏幕"质感不刺眼
+   【v2.3.35】按用户要求让"栏栅"跟着变色：黑条纹换成主题色条纹，并在条纹下面
+   叠一条 primary→tertiary 的水平色带，用与昵称流光相同的 6s 周期 → 整张卡像同一根霓虹管在供电。
+   条纹本身保持静止：快速滚动的扫描线会让卡内文字"发飘"，动的只是颜色。
+   色带用 background-position 百分比位移（200% = 一个 tile），首尾图案相同 → 无缝循环。 */
 [data-theme="crt"] .gh-profile::before{
   content:"";position:absolute;inset:0;pointer-events:none;z-index:1;
-  background:repeating-linear-gradient(0deg,rgba(0,0,0,.07) 0 1px,transparent 1px 3px);
-  mix-blend-mode:multiply;opacity:.5;border-radius:inherit;
+  background-image:
+    repeating-linear-gradient(0deg,rgba(var(--mdui-color-primary),.12) 0 1px,transparent 1px 3px),
+    linear-gradient(90deg,rgba(var(--mdui-color-primary),.07),rgba(var(--mdui-color-tertiary),.16),rgba(var(--mdui-color-primary),.07));
+  background-size:auto,200% 100%;
+  background-position:0 0,0% 50%;
+  mix-blend-mode:multiply;opacity:.6;border-radius:inherit;
+  animation:gh-scan-flow 6s linear infinite;
+}
+@keyframes gh-scan-flow{
+  from{background-position:0 0,0% 50%}
+  to{background-position:0 0,200% 50%}
 }
 /* 复古机箱三灯 */
 [data-theme="crt"] .gh-crt-lights{display:flex;gap:5px;flex-shrink:0}
@@ -130,11 +145,15 @@
 [data-theme="crt"] .gh-led-y{background:#febc2e;color:#febc2e}
 [data-theme="crt"] .gh-led-g{background:#28c840;color:#28c840;animation:gh-breath 2.4s ease-in-out infinite}
 @keyframes gh-breath{0%,100%{opacity:1}50%{opacity:.35}}
-/* 头像双层霓虹：外层 blur 光晕 + 2px 渐变环旋转（头像本体中性样式在 pages 层） */
+/* 【v2.3.35】头像双层霓虹：外层 blur 光晕 + 2px 渐变环旋转（头像本体中性样式在 pages 层）
+   动态：旋转仍是 7s 匀速（改动 = 匀速转动最像"霓虹管"），
+   另外给光晕叠一层 3.6s 呼吸，让亮度有起伏——纯旋转在截图里几乎看不出来，
+   加上透明度起伏后"在动"这件事才成立。两个动画都在合成层，不触发布局。 */
 [data-theme="crt"] .gh-avatar-wrap::before{
   content:"";position:absolute;inset:-6px;border-radius:50%;
   background:conic-gradient(from 0deg,rgb(var(--mdui-color-primary)),rgb(var(--mdui-color-tertiary)),rgb(var(--mdui-color-primary)),rgb(var(--mdui-color-tertiary)),rgb(var(--mdui-color-primary)));
-  filter:blur(11px);opacity:.6;animation:gh-rotate 7s linear infinite;
+  filter:blur(11px);opacity:.6;
+  animation:gh-rotate 7s linear infinite, gh-halo 3.6s ease-in-out infinite;
 }
 [data-theme="crt"] .gh-avatar-wrap::after{
   content:"";position:absolute;inset:-3px;border-radius:50%;padding:2.5px;z-index:2;
@@ -144,21 +163,40 @@
   animation:gh-rotate 7s linear infinite;
 }
 @keyframes gh-rotate{to{transform:rotate(360deg)}}
-/* 名字：终端提示符 + 渐变霓虹（中性排版在 pages 层） */
+@keyframes gh-halo{0%,100%{opacity:.45}50%{opacity:.85}}
+/* 名字：终端提示符 + 渐变霓虹（中性排版在 pages 层）
+   【v2.3.35】渐变改为流动：background-size 拉成 200% 宽（= 两个完整色周期），
+   background-position 从 0% 走到 200% 刚好平移一个 tile，首尾图案相同 → 无缝循环。
+   位移量用百分比而不是 px，名字长短变了也不用改动画。 */
 [data-theme="crt"] .gh-name{
   font-family:var(--app-font-mono-wide);
   letter-spacing:.5px;
-  background:linear-gradient(90deg,rgb(var(--mdui-color-primary)),rgb(var(--mdui-color-tertiary)),rgb(var(--mdui-color-primary)));
+  background:linear-gradient(90deg,rgb(var(--mdui-color-primary)),rgb(var(--mdui-color-tertiary)),rgb(var(--mdui-color-primary)),rgb(var(--mdui-color-tertiary)),rgb(var(--mdui-color-primary)));
+  background-size:200% 100%;
   -webkit-background-clip:text;background-clip:text;color:transparent;
   filter:drop-shadow(0 0 8px rgba(var(--mdui-color-primary),.45));
+  animation:gh-neon-flow 6s linear infinite;
 }
+@keyframes gh-neon-flow{from{background-position:0% 50%}to{background-position:200% 50%}}
 [data-theme="crt"] .gh-prompt{color:rgb(var(--mdui-color-tertiary));filter:drop-shadow(0 0 5px rgba(var(--mdui-color-tertiary),.6))}
 [data-theme="crt"] .gh-bio{font-family:var(--app-font-mono-wide)}
 [data-theme="crt"] .gh-cmd{font-family:var(--app-font-mono-wide)}
 [data-theme="crt"] .gh-cursor{color:rgb(var(--mdui-color-primary));animation:gh-blink 1s steps(2) infinite}
 @keyframes gh-blink{50%{opacity:0}}
-/* 按钮轻微辉光 */
-[data-theme="crt"] .gh-links mdui-button{box-shadow:0 0 14px rgba(var(--mdui-color-primary),.28)}
+/* 【v2.3.35】个人卡有 3 处循环动画（光环旋转、光环呼吸、名字流光、光标闪烁）。
+   系统开「移除动画」时全部停掉，只保留静态渐变外观（颜色/辉光仍在，不影响可读性）。
+   停止方式用 animation:none 而不是 animation-play-state:paused，
+   否则 paused 会把动画冻结在随机相位上（流光可能停在纯色段，名字看起来"坏了"）。 */
+@media (prefers-reduced-motion: reduce){
+  [data-theme="crt"] .gh-avatar-wrap::before,
+  [data-theme="crt"] .gh-avatar-wrap::after,
+  [data-theme="crt"] .gh-name,
+  [data-theme="crt"] .gh-profile::before,
+  [data-theme="crt"] .gh-cursor,
+  [data-theme="crt"] .gh-led-g{animation:none}
+}
+/* 【v2.3.35】原来这里给「GitHub / 酷安」按钮行加等宽字体 + 辉光；
+   按钮行已按用户要求删除（改为整块头像/昵称区域可点），规则随之移除。 */
 
 /* ===== I. 关主题（plain）时的显式兜底 =====
    以下元素在 CRT 下才被赋尺寸/颜色；不加这条，它们会退化成

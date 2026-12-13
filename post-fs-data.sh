@@ -473,6 +473,81 @@ else
     fi
 fi
 
+# ===================== 去温控·档③ Oplus 档位表中和（XML bind，真正的主闸门） =====================
+# 【背景·2026-12-13 实测（一加 Ace5 / COS16）】内核 0 个 cooling 绑定、thermal-engine 无规则无写句柄，
+#   档① 的 zone/mode 与 cur_state 对实际降频【无效】。真正降频来自 Oplus 档位表：
+#   /odm/etc/temperature_profile/sys_thermal_control_config.xml
+#   （com.oplus.battery 读取 → Oplus performance HAL → vendor.qti.hardware.limits 下发 cpufreq）。
+#   实测：原表满载皮肤 ~53°C 就掉到 cpulevel L2（policy0/2/5/7=1920/2438/2438/1939）；
+#   中和 globalPolicy 的 cpu/gpu 且 Battery 重读后，同负载皮肤 56°C / cpuss 88°C 仍满频。
+# 【做法】每次开机从当前 ROM 原文件【动态生成】中和副本（fail-safe：生成/校验失败即跳过，绝不动原表），
+#   把【所有】gear_config 块（globalPolicy + specificScene 等场景表）中 tempGear <= THERMAL_NEUTRAL_MAX_GEAR
+#   的 cpu/gpu 改成 -1。默认 9 = 保留 10+ 高温安全档（充电/亮度/禁用摄像头等保护从 gear 8 起仍在）；
+#   改 19 = 全档中和（激进，需自担更高温度）。
+#   2026-12-13 实测依据：N=7 时皮肤 56.4°C 即进 gear8 掉到 L2（1920/2438/2438/1939）；
+#   N=7 时实际温度门槛落在 56~57°C 皮肤，日常游戏会常态触碰，故放宽到 9。
+# 改副本、chcon 对齐后 bind 覆盖；Battery 在本阶段之后首读 → 直接读到中和版（无需运行期重启）。
+# 【恢复】umount 即还原；uninstall.sh 4b 亦 umount。硬件关机与框架 95/115°C 保护不受影响。
+# 【不需要 bootloop 紧急卸载】bind 不跨重启；且 KSU 在 $MODDIR/disable 存在时不再执行本脚本，
+#   故无需往上方"紧急恢复清单"再加一条（那一段同一轮里后面仍会重新执行并重新绑定，属既有行为）。
+THERMAL_XML="/odm/etc/temperature_profile/sys_thermal_control_config.xml"
+THERMAL_NEUTRAL_MAX_GEAR=9
+if is_on "disable_thermal_control"; then
+    if [ -f "$THERMAL_XML" ]; then
+        _tn="$WORK_DIR/thermal_neutral.xml"
+        # 计数归一成纯数字：grep 无命中返回 1、文件不可读返回 2，$() 可能拿到空串，
+        # 直接用会变成 ""="" 的假相等（fail-open）。tr 滤掉非数字，空则兜 0。
+        _tn_cnt() { _v=$(grep -c "$2" "$1" 2>/dev/null | tr -dc '0-9'); echo "${_v:-0}"; }
+        _tgc=$(_tn_cnt "$THERMAL_XML" '<gear_config')
+        _tneg=$(_tn_cnt "$THERMAL_XML" 'cpu="-1"')
+        # 校验链（任一不满足即放弃 bind，原表保持出厂行为）：
+        #   ① 原表 gear_config 条数 > 0
+        #   ② 输出非空且 gear 条数与原表完全一致（截断/写入失败会立刻掉条数）
+        #   ③ 三个结构闭合标签仍在（防尾部截断）
+        #   ④ 中和后的 cpu="-1" 条数必须【多于】原表（变换确实生效，防 awk 静默空转）
+        if [ "$_tgc" -gt 0 ]; then
+            awk -v N="$THERMAL_NEUTRAL_MAX_GEAR" '
+              {
+                if ($0 ~ /<gear_config/) {
+                  if (match($0, /tempGear="[0-9]+"/)) {
+                    s = substr($0, RSTART, RLENGTH); gsub(/[^0-9]/, "", s);
+                    if (s + 0 <= N) {
+                      gsub(/cpu="[0-9-]+"/, "cpu=\"-1\"");
+                      gsub(/gpu="[0-9-]+"/, "gpu=\"-1\"");
+                    }
+                  }
+                }
+                print
+              }
+            ' "$THERMAL_XML" > "${_tn}.tmp" 2>/dev/null
+            _tgc2=$(_tn_cnt "${_tn}.tmp" '<gear_config')
+            _tneg2=$(_tn_cnt "${_tn}.tmp" 'cpu="-1"')
+            if [ -s "${_tn}.tmp" ] && [ "$_tgc2" = "$_tgc" ] && [ "$_tneg2" -gt "$_tneg" ] \
+               && grep -q '</thermalPolicyConfigItem>' "${_tn}.tmp" 2>/dev/null \
+               && grep -q '<globalPolicy>' "${_tn}.tmp" 2>/dev/null \
+               && grep -q '</specificScene>' "${_tn}.tmp" 2>/dev/null; then
+                mv "${_tn}.tmp" "$_tn" 2>/dev/null
+                chmod 644 "$_tn" 2>/dev/null
+                chcon u:object_r:vendor_configs_file:s0 "$_tn" 2>/dev/null
+                if mount -o bind "$_tn" "$THERMAL_XML" 2>/dev/null; then
+                    # 记录挂载时刻（uptime 秒）：boot-completed 用它判断 Battery 是否需要重读
+                    cut -d. -f1 /proc/uptime > "$WORK_DIR/thermal_bind_at" 2>/dev/null
+                    log "[Thermal] 档③ 中和 Oplus 档位表已挂载: tempGear<=$THERMAL_NEUTRAL_MAX_GEAR → cpu/gpu=-1; gear=$_tgc2; cpu(-1) $_tneg→$_tneg2; 上下文=$(ls -Z "$_tn" 2>/dev/null)"
+                else
+                    log "[Thermal] 档③ bind 失败（原表不变，按出厂温控运行）"
+                fi
+            else
+                log "[Thermal] 档③ 中和表校验失败(gear ${_tgc2}/${_tgc}, cpu(-1) ${_tneg2}/${_tneg})，跳过 bind（按出厂温控运行）"
+                rm -f "${_tn}.tmp" 2>/dev/null
+            fi
+        else
+            log "[Thermal] 档③ 原表读取异常(gear=$_tgc)，跳过 bind（按出厂温控运行）"
+        fi
+    else
+        log "[Thermal] 档③ 未找到 $THERMAL_XML，跳过"
+    fi
+fi
+
 # ===================== 挂载自检（模块自己记录，不依赖外部手动验证） =====================
 # 说明：这些都是【只读】观察（grep /proc/mounts、读文件、ls -Z），
 #       不产生任何副作用。结果写入本日志 + service.sh 开机复核。

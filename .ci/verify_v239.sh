@@ -395,30 +395,341 @@ const fixed=/min-width:0/.test(css)&&/overflow-wrap:anywhere/.test(css);
 process.exit((chain.length&&chain[0].length>=40&&fixed)?0:1);' "$IDX4" $CSS_ALL \
   && ok "【#3】deps 含 ≥40 字符连写 token，且 CSS 具备收缩+断词能力" || no "【#3】溢出根因或修复任一缺失"
 
-# ---- #4a 【v2.3.20】"检查更新"已按需求整体移除 ----
-#   理由：KernelSU 管理器自带更新检测（读 module.prop 的 updateJson），WebUI 不再重复实现，
-#        多一份实现 = 多一个维护点。此断言防将来又加回来。
+# ---- #4a 【v2.3.34 改写】只提示有新版本，不提供下载跳转 ----
+#   历史：v2.3.20 曾断言"检查更新彻底移除"。2026-12-13 按用户需求恢复"仅提示"：
+#     本地 module.prop 的 versionCode 与远程 update.json 的 versionCode 数值比较；
+#     网络/解析失败一律静默（不得把"没连上"报成"已是最新"）；不提供下载地址或跳转。
+#   本断言守护新契约，替换旧的"必须没有"断言。
 node -e '
-const h=require("fs").readFileSync(process.argv[1],"utf8");
-const btn=h.indexOf("@click=\"checkUpdate()\"")>=0;
-const meth=/checkUpdate\s*:\s*function/.test(h);
-// 只认真实拉取命令，忽略我写的说明性注释
-const curl=/raw\.githubusercontent\.com[^\n]*update\.json/.test(h);
-if(btn||meth||curl){process.stderr.write("残留 btn="+btn+" meth="+meth+" curl="+curl+"\n");process.exit(1);}
+const raw=require("fs").readFileSync(process.argv[1],"utf8");
+// 先剥离注释再断言：说明性注释里会提到 zipUrl/window.open，不能当代码判据
+const h=raw.replace(/<!--[\s\S]*?-->/g,"").replace(/^\s*\/\/.*$/gm,"");
+const fetchUpdate=/raw\.githubusercontent\.com[^\n]*update\.json/.test(h)&&/fetch\(UPDATE_JSON_URL/.test(h);
+const numeric=/parseInt\(j\s*&&\s*j\.versionCode,\s*10\)/.test(h)&&/rc\s*>\s*self\.moduleVersionCode/.test(h);
+// 无下载跳转：不读 zipUrl、不出现 release 下载/标签地址、不 window.open 到 releases
+const noJump=!/zipUrl/.test(h)&&!/releases\/download/.test(h)&&!/releases\/tag\//.test(h)&&!/window\.open\([^)]*releases/.test(h);
+const silentCatch=/\.catch\(function\(e\)\s*\{[\s\S]{0,400}?addLog\(/.test(h);
+if(!fetchUpdate||!numeric||!noJump||!silentCatch){
+  process.stderr.write("fetch="+fetchUpdate+" numeric="+numeric+" noJump="+noJump+" silent="+silentCatch+"\n");
+  process.exit(1);
+}
 process.exit(0);' "$IDX4" \
-  && ok "【#4a】检查更新已彻底移除（无按钮/无方法/无远程拉取）" \
-  || no "【#4a】检查更新仍有残留"
+  && ok "【#4a】更新提示：数值比较 + 失败静默 + 无下载跳转" \
+  || no "【#4a】更新提示契约不满足"
 
 # ---- #4a2 按钮区留白（承接原 #4a 的「贴标题」回归防护）----
+#   【v2.3.34 改写 · 第二版】原判据用 saveLog 按钮当锚点，saveLog 已移回日志页，
+#   日志页卡头是 log-crt-header，lastIndexOf 返回 -1 → 断言假红（301/1 实测）。
+#   改为遍历关于页每张卡的卡头：首个 perf-actions 之前若没有任何内容块
+#   （about-tips / mdui-list / info-row / v-for / divider / log-box），
+#   则该按钮区必须有内联 padding-top>0，否则判「按钮贴标题」。
 node -e '
 const h=require("fs").readFileSync(process.argv[1],"utf8");
-const i=h.indexOf("@click=\"saveLog()\"");
-if(i<0) process.exit(1);
-const before=h.slice(Math.max(0,i-600),i);
-const pad=(before.match(/perf-actions[^>]*style="padding:(\d+)px/)||[])[1];
-const hdr=before.lastIndexOf("about-crt-header");
-process.exit((pad!==undefined&&parseInt(pad,10)>0&&hdr>=0)?0:1);' "$IDX4" \
-  && ok "【#4a2】按钮区上方留白 >0（不再贴标题条）" || no "【#4a2】按钮区仍贴标题"
+const hdrs=[];let s=0;
+while((s=h.indexOf("about-crt-header",s))>=0){hdrs.push(s);s++;}
+if(!hdrs.length) process.exit(1);
+const SEP=/class="about-tips"|mdui-list|info-row|v-for=|mdui-divider|log-box/;
+let checked=0;const bad=[];
+hdrs.forEach((pos,k)=>{
+  const seg=h.slice(pos, k+1<hdrs.length?hdrs[k+1]:h.length);
+  const m=seg.match(/<div class="perf-actions[^"]*"[^>]*>/);
+  if(!m) return;
+  checked++;
+  const between=seg.slice(0,m.index);
+  if(SEP.test(between)) return;                 // 中间已有内容块，不贴标题
+  const st=(m[0].match(/style="([^"]*)"/)||[,""])[1];
+  const mt=st.match(/padding-top:\s*(\d+)px/);
+  const mp=st.match(/padding:\s*(\d+)px/);
+  const top=mt?parseInt(mt[1],10):(mp?parseInt(mp[1],10):0);
+  if(!(top>0)) bad.push("card"+k+":top="+top+" style="+JSON.stringify(st));
+});
+if(checked<2){process.stderr.write("关于页找到的按钮区只有 "+checked+" 个，判据失效\n");process.exit(1);}
+if(bad.length){process.stderr.write(bad.join(" | ")+"\n");process.exit(1);}
+process.exit(0);' "$IDX4" \
+  && ok "【#4a2】关于页各卡首个按钮区不贴标题（有内容块或顶部留白）" || no "【#4a2】按钮区仍贴标题"
+
+# ---- #4c 【v2.3.34】配置备份：导出带时间戳 + 导入走文件列表 ----
+#   语义：① 每次导出写新文件（不覆盖旧备份）；② 导入先 ls 目录再对筛出文件做多文件 stat；
+#         ③ 路径白名单正则在「列表解析」与「执行前校验」两处都必须在（防注入/越界）。
+node -e '
+const h=require("fs").readFileSync(process.argv[1],"utf8");
+const tsExport=/\$D\/coloros_optimize_config_\$\(date \+%Y%m%d-%H%M%S\)\.json/.test(h);
+const lsDir=/ls -1 \/storage\/emulated\/0\/Download/.test(h);
+const statMulti=/stat -c .%Y\|%s\|%n./.test(h);
+const oldFixed=/coloros_optimize_config\.json\.tmp/.test(h);
+const parser=/parseImportList:\s*function/.test(h);
+const guardN=h.split("[A-Za-z0-9._-]+\\.json").length-1;
+// 一级展示：列表必须直接渲染在卡片里（v-for），且不得再有弹窗开关
+const inlineList=/v-for="f in importList"/.test(h);
+const noDialog=!/:open="importOpen"/.test(h)&&!/@closed="importOpen=false"/.test(h);
+const refreshBtn=/@click="refreshImportList\(\)"/.test(h);
+if(!tsExport||!lsDir||!statMulti||oldFixed||!parser||guardN!==2||!inlineList||!noDialog||!refreshBtn){
+  process.stderr.write("ts="+tsExport+" ls="+lsDir+" stat="+statMulti+" oldFixed="+oldFixed+" parser="+parser+" guardN="+guardN+" inline="+inlineList+" noDialog="+noDialog+" btn="+refreshBtn+"\n");
+  process.exit(1);
+}
+process.exit(0);' "$IDX4" \
+  && ok "【#4c】导出带时间戳 + 备份列表一级展示（ls+stat，无弹窗）+ 路径白名单两处校验" || no "【#4c】配置备份契约不满足"
+
+# ---- #4d 【v2.3.35】三份说明按页面拆开，内容归属不得串台 ----
+#   事故背景：备份说明里混了「开关颜色图例 / 展开聚合项」——那是优化项页的语义，
+#   而「黄色=状态不一致」属于日志页，用户在关于页看到这段会找不到对应入口。
+#   判据（按弹窗切片，不是全文 grep，避免「同类词出现在别处」的假绿）：
+#     ① 备份说明（tipsOpen）只讲导出/导入/时间戳，不得出现「主色」「聚合项」；
+#     ② 优化项页说明（guideOpen）必须有「主色」「聚合项」「config.json」；
+#     ③ 日志页说明（logTipsOpen）必须覆盖 调试/保存/清空 三件事；
+#     ④ 三个入口按钮与三个 data 开关都要存在（否则弹窗永远打不开/关不掉）。
+node -e '
+const h=require("fs").readFileSync(process.argv[1],"utf8");
+function dlg(name){
+  const k=h.indexOf(":open=\""+name+"\"");
+  if(k<0) return null;
+  const e=h.indexOf("</mdui-dialog>",k);
+  return e<0?null:h.slice(k,e);
+}
+const bad=[];
+const backup=dlg("tipsOpen"), guide=dlg("guideOpen"), logt=dlg("logTipsOpen");
+if(!backup) bad.push("缺 tipsOpen 弹窗");
+else{
+  if(!/coloros_optimize_config_YYYYMMDD-HHMMSS/.test(backup)) bad.push("备份说明缺时间戳文件名");
+  if(!/导入/.test(backup)) bad.push("备份说明缺导入说明");
+  if(/主色/.test(backup)) bad.push("备份说明串入「开关颜色图例」(属优化项页)");
+  if(/聚合项/.test(backup)) bad.push("备份说明串入「聚合项」(属优化项页)");
+}
+if(!guide) bad.push("缺 guideOpen 弹窗");
+else{
+  if(!/主色/.test(guide)) bad.push("使用说明缺开关颜色图例");
+  if(!/聚合项/.test(guide)) bad.push("使用说明缺聚合项说明");
+  if(!/config\.json/.test(guide)) bad.push("使用说明缺 config.json 落点");
+}
+if(!logt) bad.push("缺 logTipsOpen 弹窗");
+else{
+  ["调试","保存","清空"].forEach(function(w){ if(logt.indexOf(w)<0) bad.push("日志说明缺「"+w+"」"); });
+}
+[["tipsOpen=true","备份说明按钮"],["guideOpen=true","优化项页使用说明按钮"],["logTipsOpen=true","日志页说明按钮"],
+ ["guideOpen: false","guideOpen 数据开关"],["logTipsOpen: false","logTipsOpen 数据开关"]]
+  .forEach(function(p){ if(h.indexOf(p[0])<0) bad.push("缺 "+p[1]); });
+if(bad.length){process.stderr.write(bad.join(" | ")+"\n");process.exit(1);}
+process.exit(0);' "$IDX4" \
+  && ok "【#4d】三份说明按页面拆分（备份/优化项/日志）且入口与开关齐备" || no "【#4d】说明内容归属串台或缺入口"
+
+# ---- #4e 【v2.3.35】个人卡：按钮行已删除，改为「头像+昵称+bio」整块可点 ----
+#   经过两版：第一版加「酷安主页」并排成对，用户仍觉得丑 → 最终要求把两个按钮都删掉，
+#   改成点圈住的整块区域跳 GitHub。本断言锁定最终形态，防止按钮行被重新加回来。
+#   判据：① 按钮行与酷安方法彻底不存在；② 热区绑定 openGithub 且支持键盘 Enter；
+#         ③ 热区切片确实包住头像/昵称/bio；④ 目标地址仍是仓库。
+node -e '
+const h=require("fs").readFileSync(process.argv[1],"utf8");
+const bad=[];
+if(/class="gh-links"/.test(h)) bad.push("个人卡按钮行仍在（应已删除）");
+if(h.indexOf("openCoolapk")>=0) bad.push("openCoolapk 方法/入口残留");
+const m=h.match(/<div class="gh-profile-hit"[^>]*>/);
+if(!m) bad.push("缺 .gh-profile-hit 热区");
+else{
+  if(m[0].indexOf("@click=\"openGithub()\"")<0) bad.push("热区未绑定 openGithub");
+  if(!/keydown\.enter/.test(m[0])) bad.push("热区缺键盘 Enter 支持");
+}
+const s=h.indexOf("class=\"gh-profile-hit\"");
+// 按 div 嵌套深度切出热区本体（不能用 indexOf("gh-cmd") 当右边界：
+// 把 bio 挪到热区外、只要它仍在 gh-cmd 之前就会被误判成"已包住"——实测漏检过一次）
+function divAt(start){
+  let i=h.indexOf(">", start)+1, depth=1;
+  while(i<h.length && depth>0){
+    const o=h.indexOf("<div", i), c=h.indexOf("</div>", i);
+    if(c<0) return null;
+    if(o>=0 && o<c){ depth++; i=o+4; } else { depth--; i=c+6; }
+  }
+  return depth===0 ? h.slice(start, i) : null;
+}
+const box=s<0?null:divAt(h.lastIndexOf("<", s));
+if(!box) bad.push("热区无法切分（div 未闭合？）");
+else ["gh-avatar-wrap","gh-name","gh-bio"].forEach(function(c){ if(box.indexOf(c)<0) bad.push("热区未包住 "+c); });
+const g=h.match(/openGithub:\s*function\s*\(\)\s*\{[^}]*\}/);
+if(!g||g[0].indexOf("https://github.com/starlifezzz/Logd_Disabler_ColorOS16")<0) bad.push("openGithub 地址异常");
+if(bad.length){process.stderr.write(bad.join(" | ")+"\n");process.exit(1);}
+process.exit(0);' "$IDX4" \
+  && ok "【#4e】个人卡按钮行已删，头像+昵称+bio 整块跳 GitHub（含键盘 Enter）" || no "【#4e】个人卡入口形态不符合约定"
+
+# ---- #4f 【v2.3.35】健康自检：换掉恒真计数行，改查 config 完整性 + 脚本执行位 ----
+#   背景：原第 4 行「当前禁用包」永远 ok:true，只显示数字不产生结论；真正出过事的三类里
+#   （config.json 被写坏 → service.sh 每开机静默失效、脚本丢执行位 → 静默不跑）一项都没查。
+#   判据：① 命令里必须有 cfg / shx 两项判定与三个启动脚本名；
+#         ② 不得再出现 pm 列举禁用包（慢且无结论）；③ 行数据里不得残留 key: 'dis'。
+node -e '
+const h=require("fs").readFileSync(process.argv[1],"utf8");
+const a=h.indexOf("runHealth: function()");
+if(a<0){process.stderr.write("找不到 runHealth\n");process.exit(1);}
+const seg=h.slice(a, h.indexOf("// ---------- OPT-5", a)>0?h.indexOf("// ---------- OPT-5", a):a+9000);
+const bad=[];
+if(seg.indexOf("echo \"cfg|$CFG\"")<0) bad.push("缺 config 完整性判定");
+if(seg.indexOf("echo \"shx|$SHX\"")<0) bad.push("缺脚本执行位判定");
+["service.sh","post-fs-data.sh","boot-completed.sh"].forEach(function(s){ if(seg.indexOf(s)<0) bad.push("未检查 "+s); });
+if(seg.indexOf("pm list packages -d")>=0) bad.push("仍在用 pm 列举禁用包（无结论且增开销）");
+if(/key:\s*.dis./.test(seg)) bad.push("残留 key: dis 的计数行");
+if(seg.indexOf("\/data\/adb\/coloros_optimize\/config.json")<0) bad.push("config 路径不对");
+if(bad.length){process.stderr.write(bad.join(" | ")+"\n");process.exit(1);}
+process.exit(0);' "$IDX4" \
+  && ok "【#4f】健康自检查 config 完整性 + 脚本执行位，已去掉恒真计数行" || no "【#4f】健康自检契约不满足"
+
+# ---- #4g 【v2.3.35】性能表：表头不再塞时间戳，行必须能单行 ----
+#   事故：竖屏 4 列只有 ~297px，两列表头「2026-12-11」各占 ~80px，首列被压到 2 字宽
+#   → 「内存占用」折成两行（用户截图）。修法=时刻移到表格下方，表头只留「优化前/当前」。
+#   判据：① 表头里不得再有 <br> + perf-sub 组合（那是时间戳换行的写法）；
+#         ② 必须存在 .perf-note-time 且用 perf-sub 渲染 before/after 的时刻；
+#         ③ 首列与末列必须有 nowrap（否则 overflow-wrap:anywhere 又会把标签折断）。
+node -e '
+const fs=require("fs");
+const h=fs.readFileSync(process.argv[1],"utf8");
+const css=fs.readFileSync(process.argv[2],"utf8");
+const bad=[];
+if(/<th[^>]*>[^<]*<br>\s*<span class="perf-sub">/.test(h)) bad.push("表头仍用 <br>+perf-sub 放时间戳");
+if(h.indexOf("perf-note-time")<0) bad.push("缺 .perf-note-time 时刻行");
+if(!/class="perf-sub">\{\{ perfState\.(before|after)\.time \}\}/.test(h)) bad.push("时刻行未渲染 before/after 时间");
+if(!/\.perf-table (th|td):first-child[^{]*\{[^}]*white-space:nowrap/.test(css)) bad.push("首列缺 nowrap");
+if(!/\.perf-table td:last-child[^{]*\{[^}]*white-space:nowrap/.test(css)) bad.push("末列缺 nowrap");
+if(bad.length){process.stderr.write(bad.join(" | ")+"\n");process.exit(1);}
+process.exit(0);' "$IDX4" "$CSS_PAGES" \
+  && ok "【#4g】性能表时刻移出表头 + 首/末列不折行" || no "【#4g】性能表仍会折行"
+
+# ---- #4h 【v2.3.35】健康自检行：通过态只留 PASS，失败原因短词 ----
+#   事故：真机截图「配置/脚本PASS · config 完整 / 脚本 3/3 可执…」——值列是 nowrap+ellipsis，
+#   超宽时 space-between 没有余量可分配，值直接贴到标签上，再被省略号吃掉。
+#   判据：① 五行的通过态都不得再拼接细节串（一旦拼了就必然超宽）；
+#         ② 合并行（配置/脚本）的失败原因必须用 / 连接而不是 · ，否则两项同时坏时过长；
+#         ③ 旧的长文案（服务 stopped / 影响音频 / bind 可能未生效）不得回来。
+node -e '
+const fs=require("fs");
+const h=fs.readFileSync(process.argv[1],"utf8");
+const q=String.fromCharCode(39);
+const a=h.indexOf("var lp = kv.logd.split"), b=h.indexOf("self.healthRows = rows;");
+const bad=[];
+if(a<0||b<a){process.stderr.write("切不到 health 行源码\n");process.exit(1);}
+// 先剔掉注释行：修好之后注释里会保留旧文案作对照（"否则又会变成 PASS · config 完整"），
+// 不剔会把文档当成回归（实测第一版就这么假红过一次）。
+const seg=h.slice(a,b).split("\n").filter(function(l){return !/^\s*\/\//.test(l);}).join("\n");
+["+ "+q+" · 服务 "+q, "+ "+q+" · 未挂载"+q, "（bind 可能未生效", "（会影响音频）", "config 完整", "3/3 可执行"].forEach(function(t){
+  if(seg.indexOf(t)>=0) bad.push("旧长文案回来：" + t);
+});
+if(seg.indexOf("why.join("+q+"/"+q+")")<0) bad.push("失败原因未用 / 连接");
+if(!/text:\s*logdOk\s*\?/.test(seg)) bad.push("logd 行未改成 PASS 直出");
+if(!/text:\s*binOk\s*\?/.test(seg)) bad.push("二进制行未改成 PASS 直出");
+if(!/text:\s*mmOk\s*\?/.test(seg)) bad.push("mediametrics 行未改成 PASS 直出");
+if(!/text:\s*erOk\s*\?/.test(seg)) bad.push("ERROR 行未改成 PASS 直出");
+if(bad.length){process.stderr.write(bad.join(" | ")+"\n");process.exit(1);}
+process.exit(0);' "$IDX4" \
+  && ok "【#4h】健康自检行通过态只留 PASS，失败原因短词" || no "【#4h】健康自检行文案仍会贴字/超宽"
+
+# ---- #4i 【v2.3.35】关于页键值行必须有最小间距 ----
+#   只有 nowrap+ellipsis 而没有 gap 时，内容超宽会让值列贴到标签上（无法只靠 space-between 兜底）。
+node -e '
+const fs=require("fs");
+const css=fs.readFileSync(process.argv[1],"utf8");
+const m=css.match(/\.about-info-retro \.info-row\s*\{[^}]*\}/);
+if(!m){process.stderr.write("缺 .about-info-retro .info-row{...} 规则（值列间距丢失）\n");process.exit(1);}
+if(!/gap:\s*\d+px/.test(m[0])){process.stderr.write("键值行缺 gap（值列会贴标签）\n");process.exit(1);}
+process.exit(0);' "$CSS_PAGES" \
+  && ok "【#4i】关于页键值行有最小间距" || no "【#4i】键值行缺最小间距"
+
+# ---- #4j 【v2.3.35】个人卡霓虹动态渐变：名字流光 + 光环呼吸，且尊重「移除动画」 ----
+#   需求：圈住的「头像 + 昵称」要"动态"的霓虹渐变，而不是一张静态渐变图。
+#   判据：① .gh-name 必须是 200% 宽的渐变 + background-position 位移动画（无位移 = 只是换了张静态图）；
+#         ② 光晕 ::before 除旋转外还要有透明度呼吸（纯旋转在截图上根本看不出在动）；
+#         ③ 必须有 @media (prefers-reduced-motion: reduce) 且把这几处动画置 none
+#            （用 paused 会把流光冻结在纯色相位，名字会像坏掉）。
+node -e '
+const fs=require("fs");
+const css=fs.readFileSync(process.argv[1],"utf8");
+const bad=[];
+function rule(sel){
+  const i=css.indexOf(sel+"{");
+  if(i<0) return null;
+  return css.slice(i, css.indexOf("}", i)+1);
+}
+const name=rule("[data-theme=\"crt\"] .gh-name");
+if(!name) bad.push("缺 .gh-name 规则");
+else{
+  if(!/background-size:\s*200%/.test(name)) bad.push(".gh-name 渐变未拉宽到 200%（流光没有行程）");
+  if(!/animation:\s*gh-neon-flow/.test(name)) bad.push(".gh-name 缺流光动画");
+  if(!/background-clip:\s*text/.test(name)) bad.push(".gh-name 未按文字裁剪渐变");
+}
+if(!/@keyframes gh-neon-flow\{[^}]*background-position/.test(css)) bad.push("缺 gh-neon-flow 关键帧（必须动 background-position）");
+const halo=rule("[data-theme=\"crt\"] .gh-avatar-wrap::before");
+if(!halo) bad.push("缺光晕规则");
+else{
+  if(!/gh-rotate/.test(halo)) bad.push("光晕缺旋转");
+  if(!/gh-halo/.test(halo)) bad.push("光晕缺呼吸（只旋转看不出在动）");
+}
+if(!/@keyframes gh-halo\{[^}]*opacity/.test(css)) bad.push("缺 gh-halo 关键帧");
+const rm=css.indexOf("@media (prefers-reduced-motion: reduce)");
+if(rm<0) bad.push("缺 prefers-reduced-motion 兜底");
+else{
+  const blk=css.slice(rm, css.indexOf("}", rm));
+  [".gh-name",".gh-avatar-wrap::before",".gh-avatar-wrap::after"].forEach(function(sel){
+    if(blk.indexOf(sel)<0) bad.push("移除动画时未停掉 " + sel);
+  });
+  if(!/animation:\s*none/.test(blk)) bad.push("移除动画块内没有 animation:none");
+}
+if(bad.length){process.stderr.write(bad.join(" | ")+"\n");process.exit(1);}
+process.exit(0);' "$CSS_THEME" \
+  && ok "【#4j】个人卡霓虹渐变是动的（名字流光 + 光环呼吸 + 尊重移除动画）" || no "【#4j】个人卡霓虹仍是静态渐变"
+
+# ---- #4k 【v2.3.35】个人卡 CRT 栏栅跟着变色（条纹上色 + 色带流动，条纹本身不滚动）----
+#   用户要求：背景里的 CRT 扫描线也要跟着霓虹变色。
+#   判据：① 条纹不能再是纯黑 rgba(0,0,0,…)（那样永远只是一层灰，变不了色）；
+#         ② 必须有第二层水平色带且 background-position 走 200%（= 与昵称同周期流动）；
+#         ③ 条纹层的位置在关键帧里固定为 0 0（滚动扫描线会让卡内文字发飘）；
+#         ④ 「移除动画」时这层也要停。
+node -e '
+const fs=require("fs");
+const css=fs.readFileSync(process.argv[1],"utf8");
+const bad=[];
+const i=css.indexOf("[data-theme=\"crt\"] .gh-profile::before{");
+if(i<0) bad.push("缺 .gh-profile::before 扫描线规则");
+else{
+  const rule=css.slice(i, css.indexOf("}", i)+1);
+  if(/rgba\(0,\s*0,\s*0/.test(rule)) bad.push("条纹仍是纯黑（无法变色）");
+  if((rule.match(/gradient\(/g)||[]).length<2) bad.push("缺第二层色带（只有条纹，颜色不会流动）");
+  if(!/background-size:\s*auto\s*,\s*200%/.test(rule)) bad.push("色带未拉宽到 200%");
+  if(!/animation:\s*gh-scan-flow/.test(rule)) bad.push("缺栏栅变色动画");
+}
+const kf=css.match(/@keyframes gh-scan-flow\{([\s\S]*?)\n\}/);
+if(!kf) bad.push("缺 gh-scan-flow 关键帧");
+else{
+  // 必须只看 to{}（终态）：from{} 里本来就是 0 0，只匹配 from 会漏掉"条纹也跟着动"（实测漏检一次）
+  if(!/to\{background-position:\s*0 0\s*,/.test(kf[1])) bad.push("关键帧没把条纹层钉在 0 0（条纹会滚）");
+  if(!/200%/.test(kf[1])) bad.push("关键帧未走满 200%（循环会跳帧）");
+}
+const rm=css.indexOf("@media (prefers-reduced-motion: reduce)");
+if(rm<0) bad.push("缺 prefers-reduced-motion 兜底");
+else if(css.slice(rm, css.indexOf("}", rm)).indexOf(".gh-profile::before")<0) bad.push("移除动画时未停掉栏栅层");
+if(bad.length){process.stderr.write(bad.join(" | ")+"\n");process.exit(1);}
+process.exit(0);' "$CSS_THEME" \
+  && ok "【#4k】个人卡 CRT 栏栅已上色且随霓虹流动（条纹不滚动）" || no "【#4k】CRT 栏栅仍是静态灰条纹"
+
+# ---- #4l 【v2.3.35】健康自检「重新自检」按钮右对齐，且与卡内 16px 对齐线一致 ----
+#   用户反馈：按钮贴在标签列下方"太丑"。根因是复用了 .perf-actions（左对齐）+ 20px 内边距，
+#   而卡内 header / info-row 都是 16px，右缘对不上。改成独立 .health-actions（右对齐 + 16px）。
+node -e '
+const fs=require("fs");
+const h=fs.readFileSync(process.argv[1],"utf8");
+const css=fs.readFileSync(process.argv[2],"utf8");
+const bad=[];
+const i=h.indexOf("健康自检");
+const seg=i<0?"":h.slice(i, h.indexOf("</mdui-card>", i));
+if(!seg) bad.push("找不到健康自检卡片");
+else{
+  if(seg.indexOf("class=\"health-actions\"")<0) bad.push("按钮容器未改用 .health-actions");
+  if(seg.indexOf("class=\"perf-actions\"")>=0) bad.push("仍在复用 .perf-actions（左对齐）");
+  if(/style="padding:0 20px 16px/.test(seg)) bad.push("仍靠行内 20px 内边距凑位");
+}
+const m=css.match(/\.health-actions\{([^}]*)\}/);
+if(!m) bad.push("缺 .health-actions 规则");
+else{
+  if(!/justify-content:\s*flex-end/.test(m[1])) bad.push(".health-actions 未右对齐");
+  if(!/padding:\s*0 16px 16px/.test(m[1])) bad.push(".health-actions 水平内边距不是 16px（与卡内对齐线差 4px）");
+}
+if(bad.length){process.stderr.write(bad.join(" | ")+"\n");process.exit(1);}
+process.exit(0);' "$IDX4" "$CSS_PAGES" \
+  && ok "【#4l】健康自检按钮右对齐且与卡内 16px 对齐线一致" || no "【#4l】健康自检按钮位置不对"
 
 # ---- #4b 更新提示框底色/文字色（裸 var() 整条声明被丢弃 → 透明） ----
 node -e '
@@ -521,15 +832,35 @@ grep -q "localStorage.setItem('logd_theme'" "$IDX4" && ok "主题写入 localSto
 grep -q '@click="toggleTheme"' "$IDX4" && ok "顶栏有主题切换入口" || no "缺主题切换入口"
 grep -q "catch(e){document.documentElement.dataset.theme='crt'}" "$IDX4" \
   && ok "localStorage 不可用时兜底 crt" || no "缺 localStorage 兜底"
-# 主题层每条规则必须挂前缀（@keyframes 无选择器，豁免）
+# 主题层每条规则必须挂前缀（按选择器逐条校验；@keyframes / @media 是包装层，递归进去查）
+# 2026-12-13：原来的实现是「按 } 切块 + 摘掉 @media 前缀文本」，加 reduced-motion 块时
+# 报了一次假红；改成摘前缀文本后，@media 内漏写前缀又会被放过（实测 .gh-cursor 去掉前缀仍 rc=0）。
+# 现在改为按花括号配对真正递归：@media 体内部逐条选择器校验，@keyframes 例外。
 node -e '
 const fs=require("fs");
-let t=fs.readFileSync(process.argv[1],"utf8"),i=0,out="";
-while(i<t.length){const k=t.indexOf("@keyframes",i);if(k<0){out+=t.slice(i);break;}out+=t.slice(i,k);
-  let j=t.indexOf("{",k),d=1;j++;while(j<t.length&&d>0){if(t[j]==="{")d++;else if(t[j]==="}")d--;j++;}i=j;}
-out=out.replace(/\/\*[\s\S]*?\*\//g,"");
+const raw=fs.readFileSync(process.argv[1],"utf8").replace(/\/\*[\s\S]*?\*\//g,"");
 const bad=[];
-out.split("}").forEach(b=>{const s=b.split("{")[0].trim();if(s&&!/data-theme="crt"/.test(s))bad.push(s);});
+function braceBlock(s,open){let d=0;for(let i=open;i<s.length;i++){if(s[i]==="{")d++;else if(s[i]==="}"){d--;if(d===0)return s.slice(open+1,i);}}return s.slice(open+1);}
+function walk(text){
+  let i=0;
+  while(true){
+    const ob=text.indexOf("{",i);
+    if(ob<0) return;
+    const prelude=text.slice(i,ob).trim();
+    const body=braceBlock(text,ob);
+    if(!/^@keyframes/.test(prelude)){
+      if(/^@(media|supports)/.test(prelude)) walk(body);
+      else if(prelude && prelude.charAt(0)!=="@") {
+        prelude.split(",").forEach(function(sel){
+          sel=sel.trim();
+          if(sel && sel.indexOf("data-theme=\"crt\"")<0) bad.push(sel);
+        });
+      }
+    }
+    i=ob+1+body.length+1;
+  }
+}
+walk(raw);
 if(bad.length){console.error("未挂前缀("+bad.length+"):",bad.join(" | "));process.exit(1);}
 process.exit(0);' "$CSS_THEME" \
   && ok "主题层全部规则都带 [data-theme=\"crt\"] 前缀" || no "主题层存在未挂前缀的规则"
@@ -705,6 +1036,48 @@ else
     else no "onservices 撞表但豁免声明未点名:$XB"; fi
   fi
 fi
+
+echo "═══ F20b. 去温控档③（Oplus 档位表中和）防回退 ═══"
+PFD=$SRC/post-fs-data.sh
+# 1) 档③ 主体在位：目标路径 + 默认档位（默认 9 = 保留 10+ 高温安全档；改成别的值须同步改本锚）
+#    N=7 实测：皮肤 56.4°C 即进 gear8 掉 L2（日常游戏常态触碰），故放宽到 9。
+grep -qF 'THERMAL_XML="/odm/etc/temperature_profile/sys_thermal_control_config.xml"' "$PFD" && ok "档③ 目标 XML 路径在位" || no "档③ 目标 XML 路径丢失/漂移"
+grep -qF 'THERMAL_NEUTRAL_MAX_GEAR=9' "$PFD" && ok "档③ 默认中和档位 = 9（保留 10+ 安全档）" || no "档③ 默认档位不是 9（安全语义变了，须同步改本断言）"
+# 2) 变换作用域 = 全部 gear_config 块（globalPolicy + specificScene 场景表）。
+#    v2.3.36 起有意扩展到 specificScene：场景表（微信/QQ 等）在 tempGear<=N 也写 cpu=3/5，同样压制频率；
+#    高温档（tempGear>N）一律不动，安全语义不变。
+grep -qF 'if ($0 ~ /<gear_config/) {' "$PFD" && ok "档③ 作用域覆盖全部 gear_config 块（含 specificScene）" || no "档③ 作用域收缩（场景表不再中和）"
+grep -qF '/<\/globalPolicy>/ {depth--}' "$PFD" && no "档③ 残留 globalPolicy 深度门（场景表被排除在外）" || ok "档③ 无 globalPolicy 深度门（全块生效）"
+grep -qF 'gsub(/cpu="[0-9-]+"/, "cpu=\"-1\"")' "$PFD" && grep -qF 'gsub(/gpu="[0-9-]+"/, "gpu=\"-1\"")' "$PFD" && ok "档③ 仅改 cpu/gpu 两字段" || no "档③ cpu/gpu 改写丢失或字段漂移"
+# 3) 校验链四件套（缺任一 → 生成坏表也可能被挂上去）
+grep -qF '_tgc2' "$PFD" && grep -qF '_tneg2' "$PFD" && ok "档③ 条数+中和数双校验在位" || no "档③ 校验变量丢失（坏表可能被挂载）"
+grep -qF "</thermalPolicyConfigItem>" "$PFD" && ok "档③ 结构闭合标签校验在位" || no "档③ 闭合标签校验丢失（尾部截断放行）"
+grep -qF "</specificScene>" "$PFD" && ok "档③ specificScene 闭合标签校验在位" || no "档③ 场景段截断无从发现（扩域后新风险）"
+grep -qF '跳过 bind' "$PFD" && ok "档③ fail-safe 分支在位（失败即跳过、不动原表）" || no "档③ fail-safe 分支丢失"
+# 4) 绝不直接改写原表（bind 才可回滚；写成重定向=不可逆）
+if grep -qE '>[[:space:]]*"\$THERMAL_XML"' "$PFD"; then no "档③ 发现直接重定向写原表（不可逆，必须只用 bind）"
+else ok "档③ 未直接改写原表（仅 bind）"; fi
+# 5) bind 源在 WORK_DIR（卸载清目录前必须先 umount，否则源文件被删）
+grep -qF '_tn="$WORK_DIR/thermal_neutral.xml"' "$PFD" && ok "档③ 中和表副本落在 WORK_DIR" || no "档③ 副本路径漂移（卸载清理顺序会失效）"
+grep -qF 'chcon u:object_r:vendor_configs_file:s0' "$PFD" && ok "档③ SELinux 上下文对齐在位" || no "档③ chcon 丢失（Battery 读不到会退回出厂表）"
+# 6) 卸载侧：umount 还原 + 删副本
+grep -qF 'umount "$_TZC_XML"' $SRC/uninstall.sh && ok "uninstall 档③ umount 还原在位" || no "uninstall 档③ umount 丢失（卸载后中和表仍生效）"
+grep -qF 'rm -f "$WORK_DIR/thermal_neutral.xml"' $SRC/uninstall.sh && ok "uninstall 档③ 副本清理在位" || no "uninstall 档③ 副本未清理"
+# 7) WebUI 判据与脚本同源（路径必须一致，否则"自查显示已生效"而实际没挂）
+grep -qF 'sys_thermal_control_config.xml' $SRC/webroot/index.html && ok "WebUI 自查指向同一档位表路径" || no "WebUI 未指向档位表（自查与实现分裂）"
+# 7b) 生效判据必须【内容比对】：/proc/mounts 在 KSU 下实测会看不到 bind（magic mount），
+#     用 mount|grep 当判据会误报"未生效"。判据 = odm 文件与中和副本 md5 相同。
+grep -qF 'md5sum "$f"' $SRC/webroot/index.html && ok "WebUI 自查用内容比对（md5 相同=已生效）" || no "WebUI 自查仍非内容比对（mount 条数不可靠，会假红）"
+grep -qF '/proc/self/mountinfo' $SRC/webroot/index.html && ok "WebUI 自查含 mountinfo 对照（不把 0 条当未生效）" || no "WebUI 自查缺 mountinfo 对照说明"
+# 7c) 空串陷阱：md5 取不到时不得判成 neutralized（0 vs 0 假通过）
+grep -qF '[ -n "$a" ] && [ "$a" = "$b" ]' $SRC/webroot/index.html && ok "WebUI md5 判据排除空串假相等" || no "WebUI md5 判据可被空串假通过"
+grep -qF 'mount | grep -q sys_thermal_control_config' $SRC/webroot/index.html && no "WebUI 自查退回 mount 条数判据（KSU 实测会假红）" || ok "WebUI 自查已不再用 mount 条数判据"
+# 8) 读取时序自愈：pfs 记挂载时刻 → boot-completed 仅当 Battery 启动早于挂载才 kill 重读。
+#    缺这段的风险：post-fs-data 执行时刻（本机 +8s）晚于 Battery 首读时，中和表白挂且无报错。
+grep -qF 'thermal_bind_at' "$PFD" && ok "档③ 挂载时刻记账在位（thermal_bind_at）" || no "档③ 未记挂载时刻（时序自愈无从判定）"
+grep -qF 'thermal_bind_at' $SRC/boot-completed.sh && ok "boot-completed 时序自愈读者在位" || no "boot-completed 缺时序自愈（Battery 早读时中和表白挂）"
+grep -qF 'kill -9 "$_bp"' $SRC/boot-completed.sh && grep -qF '[ "$_bs" -lt "$_tba" ]' $SRC/boot-completed.sh && ok "时序自愈为条件触发（非每次开机盲杀）" || no "时序自愈条件判断丢失（可能退化为盲杀 Battery）"
+grep -qF 'thermal_bind_at' $SRC/uninstall.sh && ok "uninstall 清理 thermal_bind_at" || no "uninstall 未清理 thermal_bind_at"
 
 echo "═══ F21. 包归属基线（v2.3.19-fix：不复活用户卸载/禁用的包）═══"
 # 事故：模块恢复路径无法区分"自己禁的"与"用户自己禁/卸的"，每次开机把用户卸载的包复活。

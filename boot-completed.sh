@@ -108,3 +108,30 @@ if grep -q '"disable_thermal_control": *true' "/data/adb/coloros_optimize/config
     done
     echo "[$(date '+%Y-%m-%d %H:%M:%S')] [Thermal] boot_completed 补刀 zone=$_zn cooling=$_cn" >> /data/adb/logd_disabler/service.log
 fi
+
+# ===================== 去温控·档③ 读取时序自愈（⚠️ 高风险 · 可还原 · 条件触发） =====================
+# 【问题】档③ 在 post-fs-data（本机实测 +8s）把 Oplus 档位表 bind 成中和版；
+#   com.oplus.battery 读一次即缓存（open-read-close，无 fd 可查）。若它在挂载【之前】
+#   已经读过原表，中和表就白挂——现象是"开关已开、照样掉频"，且不产生任何报错。
+# 【做法】post-fs-data 已把挂载时刻写入 thermal_bind_at（uptime 秒）。本节只在
+#   【Battery 进程启动时刻确实早于挂载时刻】时才 kill 它一次，让它重读中和表；
+#   时序正确（常规情况）时完全不动作——不是"每次开机盲杀"。
+# 【警告】对 com.oplus.battery 执行 kill -9；它由系统常驻服务自动拉起（实测 4~10s）。
+#   本模块不禁用该包，也不改动其任何设置，仅使其重新读取档位表。
+# 【回滚】关闭去温控开关即不再执行；卸载模块后本节随之消失。
+if grep -q '"disable_thermal_control": *true' "/data/adb/coloros_optimize/config.json" 2>/dev/null; then
+    _tba=$(tr -dc '0-9' < /data/adb/logd_disabler/thermal_bind_at 2>/dev/null)
+    if [ -n "$_tba" ]; then
+        for _bp in $(pidof com.oplus.battery 2>/dev/null); do
+            _st=$(awk '{print $22}' "/proc/$_bp/stat" 2>/dev/null)
+            case "$_st" in ''|*[!0-9]*) continue ;; esac
+            _bs=$((_st / 100))
+            if [ "$_bs" -lt "$_tba" ]; then
+                # 警告：kill -9 系统常驻服务；目的 = 丢弃已缓存的出厂档位表，强制重读中和表
+                if kill -9 "$_bp" 2>/dev/null; then
+                    echo "[$(date '+%Y-%m-%d %H:%M:%S')] [Thermal] 档③ 时序自愈：Battery 启于 +${_bs}s 早于挂载 +${_tba}s，已重启令其重读中和表 (pid=$_bp)" >> /data/adb/logd_disabler/service.log
+                fi
+            fi
+        done
+    fi
+fi

@@ -13,7 +13,7 @@
 .log-box{width:100%;min-height:200px;max-height:55vh;overflow-y:auto;white-space:pre-wrap;word-break:break-all;font-family:monospace;font-size:12px;line-height:1.6;background:rgb(var(--mdui-color-surface-container));border-radius:8px;padding:12px;box-sizing:border-box}
 /* ===== 日志页 ===== */
 .log-page-body{padding:8px 16px 16px}
-.log-actions{display:flex;justify-content:flex-end;gap:8px;padding-top:12px}
+.log-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;padding-top:12px}
 /* CRT 头部条：中性基线（等宽字体 / 虚线边 / 屏幕底色在 theme 层覆盖） */
 .log-crt-header,
 .about-crt-header,
@@ -31,6 +31,14 @@
 /* SYSTEM CONFIG 值列不换行：KERNEL 已精简到 22 字符左右，nowrap 保证单行不堆叠
    （只限 about 卡片 —— item-info-body 的 info-row 需要长文本换行，不可全局） */
 .about-info-retro .info-row .v{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 【v2.3.35】键值之间至少留 10px：值列是 nowrap + ellipsis，一旦内容超宽，
+   space-between 就没有余量可分配，值会直接贴到标签上（截图里「配置/脚本PASS」）。
+   gap 让"贴字"不可能发生，超宽时退化为省略号而不是黏在一起。 */
+.about-info-retro .info-row{gap:10px}
+/* 【v2.3.35】健康自检的「重新自检」按钮：右对齐，与表头右侧标签 / 值列右缘同一条竖线。
+   原来复用 .perf-actions 的左对齐 + 20px 内边距，按钮贴在标签列下方，看起来是"掉出来"的。
+   内边距用 16px 而不是 20px：卡内 header 与 info-row 都是 16px，20px 会右出 4px。 */
+.health-actions{display:flex;justify-content:flex-end;padding:0 16px 16px;--mdui-typescale-label-large-size:12px}
 .about-tips{padding:8px 20px 16px;display:flex;flex-direction:column;gap:10px}
 /* min-width:0 允许 flex 子项收缩 + overflow-wrap 强制断词 —— 同 .agg-dep-warn 的双保险，
    否则长路径 /storage/.../coloros_optimize_config.json 会被 min-width:auto 撑出屏幕 */
@@ -40,21 +48,28 @@
 .perf-tips{padding:4px 20px 8px;display:flex;flex-direction:column;gap:10px}
 .perf-actions{display:flex;gap:10px;flex-wrap:wrap;padding:0 20px 12px}
 /* min-width:0 + max-width:100%：双重保证横向滚动只发生在本容器内，不撑破页面。
-    实测竖屏 1264px ÷ 3.5(density 560/160) = 361dp，可用宽 361−32(page)−32(wrap)=297px；
-    表 min-content 需压到 ≈291px（时间戳关掉继承的 letter-spacing 后 313→291）才能在竖屏放下，
-    overflow-x:auto 只作为极小屏兜底，正常情况不应出现横向滚动 */
+    实测竖屏 1264px ÷ 3.5(density 560/160) = 361dp，可用宽 361−32(page)−32(wrap)=297px。
+    【v2.3.35】表头不再放「2026-12-11」这类时间戳（两列日期各占 ~80px，正是首列被压成
+    两行的主因），时刻改到表格下方 .perf-note-time；overflow-x:auto 仅作极小屏兜底。 */
 .perf-table-wrap{padding:0 16px 12px;overflow-x:auto;min-width:0;max-width:100%;box-sizing:border-box;overscroll-behavior-x:contain}
 .perf-table{width:100%;border-collapse:collapse;font-size:13px}
-.perf-table th,.perf-table td{padding:8px 6px;text-align:left;border-bottom:1px solid rgba(var(--mdui-color-on-surface),.08);overflow-wrap:anywhere}
+.perf-table th,.perf-table td{padding:6px 5px;text-align:left;border-bottom:1px solid rgba(var(--mdui-color-on-surface),.08);overflow-wrap:anywhere}
+/* 【v2.3.35】首列不折行：原来的 overflow-wrap:anywhere 让浏览器把「内存占用」压成两行
+   （4 列在竖屏只有 ~291px，首列被挤到 2 字）。width:1% 让首列取 min-content，
+   剩余宽度自动分给数值列；这里只对首列/末列 nowrap，时间列仍保留 anywhere 作为极小屏兜底。 */
+.perf-table th:first-child,.perf-table td:first-child{width:1%;white-space:nowrap}
+.perf-table td:last-child{white-space:nowrap}
 /* 不设 white-space:nowrap —— 否则已有的 overflow-wrap:anywhere 被 nowrap 覆盖而失效，
    空间不足时时间戳无法折行、表必然溢出竖屏 */
 .perf-table th{font-size:12px;color:rgb(var(--mdui-color-on-surface-variant));font-weight:500}
 .perf-table td{font-family:monospace;font-size:12.5px}
 .perf-table td:first-child{font-family:inherit;color:rgb(var(--mdui-color-on-surface-variant))}
-/* letter-spacing:0 —— 时间戳位于 th 内，会继承 CRT 表头的 letter-spacing:1px，
-   使两个时间列各白宽约 11px(合计 22px)，正是竖屏超宽 16px 的主因；时间无需表头字距 */
+/* letter-spacing:0 —— v2.3.35 起时刻已移到表头下方 .perf-note-time，但它仍可能继承上层字距，
+   这里显式归零；.perf-note-time 同理。 */
 .perf-sub{font-size:10.5px;opacity:.7;letter-spacing:0}
 .perf-note{font-size:11.5px;color:rgb(var(--mdui-color-on-surface-variant));padding:6px 2px 0}
+/* 采集时刻行：等宽、无字距（表头里原本的 letter-spacing 会让日期串白宽 10px/列） */
+.perf-note-time{font-family:monospace;letter-spacing:0}
 .perf-empty{display:flex;flex-direction:column;align-items:center;gap:8px;padding:26px 20px 28px;font-size:13px;color:rgb(var(--mdui-color-on-surface-variant));text-align:center}
 .delta-good{color:#2e7d32;font-weight:500}
 .delta-bad{color:#c62828;font-weight:500}
@@ -103,5 +118,10 @@
   border-radius:8px;padding:7px 12px;letter-spacing:.3px;
 }
 .gh-cmd-dol{color:rgb(var(--mdui-color-tertiary));font-weight:700;margin-right:6px}
-/* 按钮行：M3 组件，辉光在 theme 层 */
-.gh-links{position:relative;z-index:2;display:flex;gap:8px;margin-top:14px}
+/* 点击热区：头像 + 昵称 + bio 整块跳转 GitHub（v2.3.35 起替代原来的按钮行）
+   与 .gh-profile 同为 flex 列，gap 沿用 8px，让替换前后间距完全一致；
+   cursor/tap-highlight 是为了让"可点"这件事有反馈，不新增任何可见元素。 */
+.gh-profile-hit{
+  position:relative;z-index:2;display:flex;flex-direction:column;align-items:center;gap:8px;
+  width:100%;padding:0;box-sizing:border-box;cursor:pointer;-webkit-tap-highlight-color:transparent;
+}

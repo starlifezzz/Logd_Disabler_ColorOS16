@@ -21,10 +21,10 @@
 <script src="./assets/mdui.global.js"></script>
 <script src="./assets/vue.global.prod.js"></script>
 <link rel="stylesheet" href="./assets/app.tokens.css">
-<link rel="stylesheet" href="./assets/app.base.css">
+<link rel="stylesheet" href="./assets/app.base.css?v=2.3.36-11">
 <link rel="stylesheet" href="./assets/app.components.css">
-<link rel="stylesheet" href="./assets/app.pages.css">
-<link rel="stylesheet" href="./assets/app.theme.crt.css">
+<link rel="stylesheet" href="./assets/app.pages.css?v=2.3.36-11">
+<link rel="stylesheet" href="./assets/app.theme.crt.css?v=2.3.36-11">
 <!-- ========== 应用自有样式（L2 分层拆分，见各文件头部说明）==========
      加载顺序有讲究，不可随意调换：
      1. app.tokens.css      设计令牌（--app-*），必须最先，供后续层引用
@@ -113,6 +113,10 @@
       </div>
     </mdui-top-app-bar-title>
     <div slot="navigation-end" style="display:flex;align-items:center;gap:4px;margin-right:8px">
+      <!-- 【v2.3.35】优化项页「使用说明」入口：help 图标放顶栏，替代原先首页单独一行按钮
+           （那一行 40px + 12px padding 白占高度，已被用户否掉）。
+           只在优化项页显示——它讲的是本页开关的颜色语义与聚合项，别的页面用不上。 -->
+      <mdui-button-icon v-if="currentPage==='home'" icon="help--outlined" @click="guideOpen=true"></mdui-button-icon>
       <!-- 【主题切换】CRT 复古终端风 ⇄ 普通 Material 风；样式全部由 html[data-theme] 控制 -->
       <mdui-button variant="text" @click="toggleTheme">{{ theme === 'crt' ? 'CRT' : '普通' }}</mdui-button>
       <mdui-button-icon icon="refresh--outlined" @click="refreshAll"></mdui-button-icon>
@@ -134,8 +138,9 @@
       <span class="progress-pct neon-text">{{ progress }}%</span>
     </div>
 
-    <!-- 全局操作栏（v2.3.19 按需求删除「一键全部优化/恢复默认」，保留空栏避免 CSS 孤儿） -->
-    <div class="global-actions"></div>
+    <!-- v2.3.19 按需求删除「一键全部优化/恢复默认」的按钮行；
+         v2.3.35 不再把它当成占位空栏——优化项页的「使用说明」入口已上移到顶栏
+         （help 图标，仅本页显示），这里连 div 一起删掉，不让一行 40px 的按钮白占首页高度。 -->
 
     <!-- 功能分组卡片 -->
     <template v-for="group in FEATURES" :key="group.group">
@@ -338,13 +343,22 @@
         </div>
         <span>操作日志</span>
         <span class="crt-tag">{{ warnLogs.length }} WARN</span>
+        <!-- 【v2.3.35】本页说明（调试/保存/清空 各做什么）：放标题条右侧，不占按钮行 -->
+        <mdui-button-icon icon="help--outlined" @click="logTipsOpen=true"
+                          style="width:26px;min-width:26px;height:26px;font-size:15px;color:rgb(var(--mdui-color-primary));margin-left:2px"></mdui-button-icon>
       </div>
       <div class="log-page-body">
         <!-- 【主题基线】retro 类必须与基线类成对：CRT 关闭时靠基线类维持排版，不会退化成零样式 -->
         <div class="log-box log-box-retro">{{ logText || '$ tail -f /dev/null\n# 暂无日志' }}</div>
-        <div class="log-actions">
-          <mdui-button variant="tonal" icon="bug_report--outlined" @click="showDebug()">Debug 面板</mdui-button>
-          <mdui-button variant="text" @click="clearLog()">清空日志</mdui-button>
+        <!-- 【v2.3.35】三个动作必须同排：按真机截图量出的按钮盒宽（1 个带图标的中文按钮
+             光装饰就 ~46dp：按钮内边距 32 + label 内边距 16），4~5 字文案三个并排 ≈ 379dp，
+             而卡片内可用宽只有 ~297dp → 必然换行。这里统一压到 2 字，与性能页
+             「采集/导出/清除」同一套尺寸（约 280dp，放得下）。 -->
+        <div class="log-actions" style="--mdui-typescale-label-large-size:12px">
+          <mdui-button variant="text" icon="bug_report--outlined" @click="showDebug()">调试</mdui-button>
+          <!-- 【v2.3.34】从关于页移入：本页才是操作日志的主场，和调试/清空并列 -->
+          <mdui-button variant="text" icon="save--outlined" @click="saveLog()">保存</mdui-button>
+          <mdui-button variant="text" @click="clearLog()">清空</mdui-button>
         </div>
       </div>
     </mdui-card>
@@ -363,7 +377,8 @@
         <span class="crt-tag">SYS.INFO</span>
       </div>
         <mdui-list class="about-info-retro">
-          <div class="info-row"><span class="k">MODULE</span><span class="v">{{ moduleVersion }}</span></div>
+          <!-- 【v2.3.34】有新版本时在版本号后追加提示；仅文字，不提供下载跳转 -->
+          <div class="info-row"><span class="k">MODULE</span><span class="v">{{ moduleVersion }}<span v-if="update.available" style="margin-left:8px;font-size:12px;color:rgb(var(--mdui-color-tertiary))">有新版本 {{ update.version }}</span></span></div>
           <mdui-divider></mdui-divider>
           <div class="info-row"><span class="k">KERNELSU</span><span class="v">{{ ksuVersion }}</span></div>
           <mdui-divider></mdui-divider>
@@ -381,48 +396,60 @@
         </mdui-list>
     </mdui-card>
 
+    <!-- 【v2.3.34】原 CONFIG MANAGER 与 UPDATE & MAINTENANCE 两张卡合并：
+         两者都是低频维护动作、每张只放 1~2 个按钮，拆开白占两屏。
+         结构：导出按钮 → 备份列表（标题行带刷新图标）→ 使用说明。 -->
     <mdui-card class="card-gap" variant="elevated">
       <div class="about-crt-header">
         <span style="color:rgb(var(--mdui-color-tertiary))">▸</span>
-        <span>CONFIG MANAGER</span>
+        <span>CONFIG & MAINTENANCE</span>
         <span class="crt-tag">I/O</span>
       </div>
-      <div class="about-tips">
-        <div class="tip-row">备份当前全部开关与白名单到 <b>/storage/emulated/0/Download/coloros_optimize_config.json</b>，刷机/重装后可快速恢复。导入时也会自动读取旧版文件名 <b>coloros16_config.json</b>。</div>
+      <!-- 【v2.3.34】导出 / 使用说明 / 刷新 并排一行，尺寸与颜色全部内联写死：
+           ① mdui-button 的 host 用 font-size:var(--mdui-typescale-label-large-size)（默认 0.875rem），
+              内联覆盖成 12px → 文字与图标一起缩（图标是 1.28571429em）；
+           ② mdui-button-icon 的 host 默认 font-size:1.5rem（24px）且 variant=standard 是灰字，
+              内联压到 15px（≈12px×1.2857）并改主色，与文字按钮里的图标同大、
+              40px 方框与两个文字按钮的 2.5rem 等高。
+           写在 style 里而不是 CSS 文件：CSS 可能被 WebView 缓存，HTML 每次都是新的。 -->
+      <div class="perf-actions" style="padding:8px 20px 6px;align-items:center;gap:6px;--mdui-typescale-label-large-size:12px">
+        <mdui-button variant="text" icon="save_alt--outlined" @click="exportConfig()">导出配置</mdui-button>
+        <mdui-button variant="text" icon="help--outlined" @click="tipsOpen=true">备份说明</mdui-button>
+        <mdui-button-icon icon="refresh--outlined" style="margin-left:auto;width:40px;height:40px;min-width:0;font-size:15px;color:rgb(var(--mdui-color-primary))" @click="refreshImportList()"></mdui-button-icon>
       </div>
-      <div class="perf-actions" style="padding:0 20px 16px">
-        <mdui-button variant="tonal" icon="save_alt--outlined" @click="exportConfig()">导出配置</mdui-button>
-        <mdui-button variant="text" icon="upload_file--outlined" @click="importConfig()">导入配置</mdui-button>
-      </div>
-      <div class="perf-actions" style="padding:0 20px 16px">
-        <!-- （v2.3.19 按需求删除「恢复默认（全部未优化）」，保留空栏避免 perf-actions CSS 孤儿） -->
+      <!-- 【v2.3.34】备份文件一级展示：列表直接渲染在卡片里 -->
+      <div style="padding:2px 20px 2px;font-size:11px;letter-spacing:1.5px;opacity:.55">备份文件</div>
+      <div style="max-height:180px;overflow-y:auto;padding-bottom:8px">
+        <div v-if="!importList.length" class="tip-row" style="margin:0 16px 8px">Download 目录没有备份文件（coloros_optimize_config*.json / coloros16_config.json）。点「导出配置」生成一份。<span v-if="importDiag" style="display:block;margin-top:6px;opacity:.7;font-family:var(--app-font-mono);font-size:10px;overflow-wrap:anywhere">{{ importDiag }}</span></div>
+        <div class="info-row" v-for="f in importList" :key="f.path" style="gap:8px">
+          <span style="min-width:0;flex:1">
+            <span style="display:block;font-family:var(--app-font-mono);font-size:12px;overflow-wrap:anywhere">{{ f.name }}</span>
+            <span style="display:block;font-size:11px;opacity:.65;margin-top:2px">{{ f.date }} · {{ f.size }} B</span>
+          </span>
+          <mdui-button variant="text" @click="pickImport(f.path)">导入</mdui-button>
+        </div>
       </div>
     </mdui-card>
 
+    <!-- 【v2.3.34】健康自检：只读命令，把“到底生效没”变成一眼结论 -->
     <mdui-card class="card-gap" variant="elevated">
       <div class="about-crt-header">
         <span style="color:rgb(var(--mdui-color-primary))">▸</span>
-        <span>UPDATE & MAINTENANCE</span>
-        <span class="crt-tag">NET</span>
+        <span>健康自检</span>
+        <span class="crt-tag">{{ healthBusy ? 'RUN' : (healthFail === 0 ? 'PASS' : healthFail + ' FAIL') }}</span>
       </div>
-      <!-- 【v2.3.19 #4a】原 padding-top:0 → 按钮图标直接贴着上面的标题分隔条；
-           给 14px 顶部留白，与 .group-header{padding:14px 12px 6px} 的节奏一致 -->
-      <div class="perf-actions" style="padding:14px 20px 16px">
-        <mdui-button variant="text" icon="save--outlined" @click="saveLog()">保存日志到文件</mdui-button>
+      <mdui-list class="about-info-retro">
+        <div class="info-row" v-for="h in healthRows" :key="h.key">
+          <span class="k">{{ h.label }}</span>
+          <span class="v">{{ h.text }}</span>
+        </div>
+      </mdui-list>
+      <div class="health-actions">
+        <mdui-button variant="text" icon="monitor_heart--outlined" @click="runHealth()">{{ healthBusy ? '检测中…' : '重新自检' }}</mdui-button>
       </div>
     </mdui-card>
 
-    <mdui-card class="card-gap" variant="elevated">
-      <div class="group-header">
-        <span class="group-ico"><mdui-icon name="tips_and_updates--outlined"></mdui-icon></span>
-        <span class="group-name">使用说明</span>
-      </div>
-      <div class="about-tips">
-        <div class="tip-row">开关 <b>主色=已禁用/已优化</b>，<b>灰色=未禁用/系统默认</b>，<b>黄色=检测到状态不一致</b>（配置与真实 pm 不符，详见日志）。</div>
-        <div class="tip-row">展开聚合项可<b>单独禁用/恢复子包</b>（即时生效），父级开关控制整组（重启后完全生效）。</div>
-        <div class="tip-row">所有操作由 <b>service.sh</b> 在重启时持久化执行，属性值保存在系统属性中。</div>
-      </div>
-    </mdui-card>
+    <!-- 【v2.3.34】使用说明由常驻卡片改为按钮弹出（见下方 tips 对话框），关于页不再长期占屏 -->
   </div>
 
   <!-- ========== GitHub 页（个人页·复古霓虹终端风） ========== -->
@@ -438,18 +465,23 @@
           </div>
           <span class="gh-crt-tag">COLOROS · CRT</span>
         </div>
-        <!-- 头像：霓虹光环包裹 -->
-        <div class="gh-avatar-wrap">
-          <mdui-avatar class="gh-avatar" size="80">Z</mdui-avatar>
+        <!-- 【v2.3.35】头像 + 昵称 + bio 整块可点 → GitHub 仓库。
+             原来那一行「GitHub 主页 / 酷安主页」按钮被用户否掉（丑，且与卡内排版不协调），
+             改为点整块热区：视觉上零新增元素，键盘用户可 Tab + Enter 触发。
+             z-index:2 与被替换的 .gh-links 同位，避免被 theme 层的扫描线/光环伪元素挡住。 -->
+        <div class="gh-profile-hit" role="link" tabindex="0"
+             @click="openGithub()" @keydown.enter.prevent="openGithub()">
+          <!-- 头像：霓虹光环包裹 -->
+          <div class="gh-avatar-wrap">
+            <mdui-avatar class="gh-avatar" size="80">Z</mdui-avatar>
+          </div>
+          <!-- 名字：终端提示符 + 渐变霓虹。
+               原来的 <a href="github.com/starlifezzz"> 已去掉：整块已是链接，嵌套点击会连开两个标签页 -->
+          <div class="gh-name"><span class="gh-prompt">&gt;_</span> <span>starlifezzz</span></div>
+          <div class="gh-bio">ColorOS 优化 WebUI 模块 · KernelSU</div>
         </div>
-        <!-- 名字：终端提示符 + 渐变霓虹 -->
-        <div class="gh-name"><span class="gh-prompt">&gt;_</span> <a href="https://github.com/starlifezzz" target="_blank">starlifezzz</a></div>
-        <div class="gh-bio">ColorOS 优化 WebUI 模块 · KernelSU</div>
         <!-- 终端命令行装饰 -->
         <div class="gh-cmd"><span class="gh-cmd-dol">$</span>./opt --mode=retro --neon-on <span class="gh-cursor">▊</span></div>
-        <div class="gh-links">
-          <mdui-button variant="tonal" icon="open_in_new--outlined" @click="openGithub()">GitHub 主页</mdui-button>
-        </div>
       </div>
     </mdui-card>
   </div>
@@ -470,12 +502,16 @@
         <div class="tip-row">采集当前 <b>RAM 占用 / CPU 负载 / 运行进程数</b>，与之前的"优化前基准"对比。</div>
         <div class="tip-row">建议在<b>相同场景</b>（相同时间点、相近使用状态）采集两次：优化前拍一次基准，优化后拍一次现状。</div>
       </div>
-      <div class="perf-actions">
-        <mdui-button variant="tonal" icon="adjust--outlined" @click="capturePerf()" :disabled="perfCapturing">
-          {{ perfCapturing ? '采集中...' : (perfState.label === '当前' ? '采集当前数据' : '重新采集当前数据') }}
+      <!-- 【v2.3.34】三个动作统一：同一行 + 同一 text 样式 + 同一 12px 字号。
+           字号写在行容器上（css 变量可继承），按钮内部 font-size:var() 直接取到；
+           文案压到 2~3 字：按真机实测，一个带图标的中文按钮光"装饰"就占 ~46dp
+           （内边距 32 + label 内边距 16，减去重叠），4 字文案三个并排必然超宽换行。 -->
+      <div class="perf-actions" style="--mdui-typescale-label-large-size:12px;gap:8px">
+        <mdui-button variant="text" icon="adjust--outlined" @click="capturePerf()" :disabled="perfCapturing">
+          {{ perfCapturing ? '采集中' : '采集' }}
         </mdui-button>
-        <mdui-button variant="text" icon="save--outlined" @click="exportPerf()" v-if="perfState.before || perfState.after">导出报告</mdui-button>
-        <mdui-button variant="text" icon="restore--outlined" @click="resetPerf()">清除对比</mdui-button>
+        <mdui-button variant="text" icon="save--outlined" @click="exportPerf()" v-if="perfState.before || perfState.after">导出</mdui-button>
+        <mdui-button variant="text" icon="restore--outlined" @click="resetPerf()">清除</mdui-button>
       </div>
 
       <!-- 对照表 -->
@@ -485,8 +521,11 @@
           <thead>
             <tr>
               <th>指标</th>
-              <th v-if="perfState.before">优化前<br><span class="perf-sub">{{ perfState.before.time }}</span></th>
-              <th v-if="perfState.after">当前<br><span class="perf-sub">{{ perfState.after.time }}</span></th>
+              <!-- 【v2.3.35】表头不再放时间戳：竖屏 4 列只有 ~291px，两列「2026-12-11」各占 ~80px，
+                   把首列压到 2 字宽 → 「内存占用」折成两行。时间戳移到表格下方的说明行，
+                   表头只留「优化前 / 当前」，宽度不再被日期撑开，每行都能一行放下。 -->
+              <th v-if="perfState.before">优化前</th>
+              <th v-if="perfState.after">当前</th>
               <th v-if="perfState.before && perfState.after">变化</th>
             </tr>
           </thead>
@@ -501,6 +540,12 @@
             </tr>
           </tbody>
         </table>
+        <!-- 【v2.3.35】采集时刻从表头移到这里（表头腾出的宽度让每行都能单行显示） -->
+        <div class="perf-note perf-note-time">
+          <span v-if="perfState.before">优化前 <span class="perf-sub">{{ perfState.before.time }}</span></span>
+          <span v-if="perfState.before && perfState.after"> · </span>
+          <span v-if="perfState.after">当前 <span class="perf-sub">{{ perfState.after.time }}</span></span>
+        </div>
         <div class="perf-note">变化列：绿色=优化有效（占用下降/负载下降），红色=变差，灰色=无变化</div>
       </div>
       <div class="perf-empty" v-if="!perfState.before && !perfState.after">
@@ -558,6 +603,67 @@
       </template>
     </div>
     <mdui-button slot="action" v-for="(act, ai) in detailActions" :key="ai" :variant="act.variant" @click="runDetailAction(act.fn)">{{ act.text }}</mdui-button>
+  </mdui-dialog>
+
+  <!-- 【v2.3.35】备份说明：只讲配置备份的导出 / 导入。
+       此前这个弹窗里混了「开关颜色图例」「展开聚合项」——那是优化项页的语义，
+       已拆到首页的「使用说明」；「黄色=状态不一致，详见日志」也一并归到日志页。
+       第三条原文「属性值保存在系统属性中」是 v1.x 的陈旧描述，v2.0 起改存 config.json -->
+  <mdui-dialog :open="tipsOpen" @closed="tipsOpen=false" close-on-esc close-on-overlay-click style="width:min(94vw,520px)">
+    <div slot="header" style="display:flex;align-items:center;gap:10px">
+      <div class="gh-crt-lights">
+        <span class="gh-led gh-led-r"></span>
+        <span class="gh-led gh-led-y"></span>
+        <span class="gh-led gh-led-g led-breath"></span>
+      </div>
+      <span style="font-family:var(--app-font-mono);font-size:13px;font-weight:500">备份说明</span>
+      <span style="margin-left:auto;font-family:var(--app-font-mono);font-size:10px;letter-spacing:1.5px;opacity:.5">BACKUP</span>
+    </div>
+    <div class="about-tips" style="max-height:55vh;overflow-y:auto;padding:8px 0 0">
+      <div class="tip-row">导出会在 Download 目录生成带时间戳的新文件 <b>coloros_optimize_config_YYYYMMDD-HHMMSS.json</b>，不覆盖既有备份。</div>
+      <div class="tip-row">卡片下方直接列出 Download 下全部备份（含旧名 <b>coloros16_config.json</b>），按修改时间倒序；点对应行的「导入」即可恢复。</div>
+      <div class="tip-row">导入只覆盖 <b>config.json</b> 里的开关配置，不改动已安装的包；开关语义与日志排查见<b>各自页面</b>的说明入口。</div>
+    </div>
+    <mdui-button slot="action" variant="tonal" @click="tipsOpen=false">知道了</mdui-button>
+  </mdui-dialog>
+
+  <!-- 【v2.3.35】优化项页使用说明：颜色图例 / 聚合项 / 重放机制（从备份说明中拆出） -->
+  <mdui-dialog :open="guideOpen" @closed="guideOpen=false" close-on-esc close-on-overlay-click style="width:min(94vw,520px)">
+    <div slot="header" style="display:flex;align-items:center;gap:10px">
+      <div class="gh-crt-lights">
+        <span class="gh-led gh-led-r"></span>
+        <span class="gh-led gh-led-y led-breath"></span>
+        <span class="gh-led gh-led-g"></span>
+      </div>
+      <span style="font-family:var(--app-font-mono);font-size:13px;font-weight:500">使用说明</span>
+      <span style="margin-left:auto;font-family:var(--app-font-mono);font-size:10px;letter-spacing:1.5px;opacity:.5">GUIDE</span>
+    </div>
+    <div class="about-tips" style="max-height:55vh;overflow-y:auto;padding:8px 0 0">
+      <div class="tip-row">开关 <b>主色=已禁用/已优化</b>，<b>灰色=未禁用/系统默认</b>，<b>黄色=检测到状态不一致</b>（配置与真实状态不符，原因到<b>日志页</b>看）。</div>
+      <div class="tip-row">展开聚合项可<b>单独禁用/恢复子包</b>（即时生效）；父级开关控制整组（重启后完全生效）。</div>
+      <div class="tip-row">重启时由 <b>service.sh</b> 按配置重放全部禁用/恢复；配置保存在 <b>config.json</b>。</div>
+    </div>
+    <mdui-button slot="action" variant="tonal" @click="guideOpen=false">知道了</mdui-button>
+  </mdui-dialog>
+
+  <!-- 【v2.3.35】日志页说明：调试 / 保存 / 清空 各自做什么（内容对应实际实现，非推测） -->
+  <mdui-dialog :open="logTipsOpen" @closed="logTipsOpen=false" close-on-esc close-on-overlay-click style="width:min(94vw,520px)">
+    <div slot="header" style="display:flex;align-items:center;gap:10px">
+      <div class="gh-crt-lights">
+        <span class="gh-led gh-led-r"></span>
+        <span class="gh-led gh-led-y"></span>
+        <span class="gh-led gh-led-g led-breath"></span>
+      </div>
+      <span style="font-family:var(--app-font-mono);font-size:13px;font-weight:500">日志说明</span>
+      <span style="margin-left:auto;font-family:var(--app-font-mono);font-size:10px;letter-spacing:1.5px;opacity:.5">LOG</span>
+    </div>
+    <div class="about-tips" style="max-height:55vh;overflow-y:auto;padding:8px 0 0">
+      <div class="tip-row"><b>调试</b>：打开 DEBUG CONSOLE，逐项列出 UI 状态、属性值、CHECK / VERIFY 原始输出、子包安装态与进程 PID，并附 service.log 最后 80 行，可一键复制。</div>
+      <div class="tip-row"><b>保存</b>：把当前日志写到 <b>Download/coloros_optimize_log.txt</b>。</div>
+      <div class="tip-row"><b>清空</b>：只清空界面上的日志与告警列表，不删除已保存的文件。</div>
+      <div class="tip-row">开关显示<b>黄色</b>表示配置与真实状态不一致：先看「调试」里对应项的 PROP / VERIFY / INSTALL，再决定要不要重新优化。</div>
+    </div>
+    <mdui-button slot="action" variant="tonal" @click="logTipsOpen=false">知道了</mdui-button>
   </mdui-dialog>
 
   <!-- 操作提示 Toast（顶部悬浮卡片，随操作类型变色，与整体设计统一） -->
@@ -729,10 +835,10 @@ var FEATURES = [
     verifyCmd: 'echo "schedstats=$(cat /proc/sys/kernel/sched_schedstats 2>/dev/null)"; echo "vfs_cache_pressure=$(cat /proc/sys/vm/vfs_cache_pressure 2>/dev/null)"'
   },
   { key: 'disable_thermal_control', icon: 'sports_esports--outlined', title: '去温控',
-    desc: '解除 CPU/GPU 内核温控与 oiface 性能调度限制',
-    detail: '原理：把 CPU/GPU/表面温感白名单内的 thermal zone 置 disabled、白名单内 cooling device 的 cur_state 清零（先快照再写，5 秒后复核一轮），并把 persist.sys.oiface.enable 写成 0，软抑制性能调度。电池、充电、PMIC、Modem、相机等安全 zone 与硬件临界保护不动。\n\n启动链：thermal HAL 与厂商 thermal-engine 读 /sys/class/thermal 的 zone 与 cooling_device 决定降频、降亮；oiface 是 ColorOS 性能调度服务，读 persist.sys.oiface.enable。\n\n效果：重载场景不再因白名单 zone 降频、锁帧、降亮度（首次开启需重启）。COS16 实测命中 72 个 zone+cooling，不同机型节点数不同，判据是命中数大于 0。\n\n代价：⚠️ 高风险。机身与电池持续高温，加速老化，长期有鼓包风险；除硬件最后一道断电保护外没有软件降温手段。\n\n回滚：关闭本项后重启，或卸载模块（按归属基线还原）。',
-    checkCmd: 'p=$(getprop persist.sys.oiface.enable 2>/dev/null); if [ "$p" = "0" ]; then echo suppressed; else echo stock; fi',
-    verifyCmd: 'echo "oiface=$(getprop persist.sys.oiface.enable 2>/dev/null)"; n=0; for z in /sys/class/thermal/thermal_zone*; do grep -q "^disabled" "$z/mode" 2>/dev/null && n=$((n+1)); done; echo "zones_disabled=$n"; m=0; for c in /sys/class/thermal/cooling_device*; do [ "$(cat "$c/cur_state" 2>/dev/null)" = "0" ] && m=$((m+1)); done; echo "cooling_at_zero=$m"'
+    desc: '中和 Oplus 温控档位表，解除 CPU/GPU 降频限制',
+    detail: '原理：开机时（post-fs-data，早于系统服务启动）读出 /odm/etc/temperature_profile/sys_thermal_control_config.xml，动态生成一份中和副本——把全部 gear_config 块（通用档位表 globalPolicy + 场景表 specificScene）中 tempGear ≤ 9 的 cpu / gpu 改成 -1（即不降频），其余字段与 10 以上档位原样保留；校验通过后按原文件上下文 chcon 并 bind 覆盖。com.oplus.battery 之后首次读取即拿到中和版，所以必须重启才生效。另外保留两项兜底：白名单 thermal zone 置 disabled + cooling device 的 cur_state 清零，以及 persist.sys.oiface.enable=0（本机实测这两项对降频无效，仅在部分机型可能起作用）。\n\n启动链（2026-12-13 实测）：真正下发降频的是 com.oplus.battery 读这张档位表 → Oplus 性能 HAL → vendor.qti.hardware.limits 把 cpufreq 上限写成表里的 cpulevel。本机内核 cooling_device 与 cpufreq 的绑定数为 0，thermal-engine 也无规则句柄，所以只改 /sys/class/thermal 对降频无效——旧版"禁了 zone 却照样掉频"就是这个原因。\n\n效果（本机实测）：原表满载皮肤约 53°C 即掉到 L2（policy0/2/5/7 = 1920/2438/2438/1939MHz）；中和到 tempGear ≤ 7 时，56.4°C 仍会进 gear8 掉 L2，所以默认放到 ≤ 9；中和到 ≤ 9 后皮肤 54~56°C、cpuss 87~88°C 不再出现 L2。10 以上档位保留原厂策略（充电限流、降亮度、禁摄像头/手电、限制 modem 等一并保留，本项只改 cpu/gpu 两个字段）。\n\n已知残余（非温控表造成）：满载刚起的 20~90 秒内，gold/titanium/prime 常停在 2572/2572/2169MHz（这几个值来自档位表里 thermal_cpulevel 的 boostCeiling，属原厂基线行为，未开本项时同样出现，随后会自行放开到满频）。\n\n边界：GPU 降频与长时间游戏未实测；框架热状态（CPU/GPU 95/115°C）与硬件断电保护不受影响。\n\n代价：⚠️ 高风险。机身与电池持续高温，加速老化，长期有鼓包风险；除硬件最后一道断电保护外没有软件降温手段。\n\n回滚：关闭本项后重启（不再挂载中和表），或卸载模块（先 umount 再清理）。',
+    checkCmd: 'f=/odm/etc/temperature_profile/sys_thermal_control_config.xml; n=/data/adb/logd_disabler/thermal_neutral.xml; a=$(md5sum "$f" 2>/dev/null | cut -d" " -f1); b=$(md5sum "$n" 2>/dev/null | cut -d" " -f1); if [ -n "$a" ] && [ "$a" = "$b" ]; then echo neutralized; elif [ -n "$a" ] && grep -qF " $f " /proc/self/mountinfo 2>/dev/null; then echo mounted_diff; else echo stock; fi',
+    verifyCmd: 'f=/odm/etc/temperature_profile/sys_thermal_control_config.xml; n=/data/adb/logd_disabler/thermal_neutral.xml; echo "== A. 生效判据 = 内容比对（/proc/mounts 在 KSU 下不可靠，实测有看不到 bind 的情况）=="; a=$(md5sum "$f" 2>/dev/null | cut -d" " -f1); b=$(md5sum "$n" 2>/dev/null | cut -d" " -f1); echo "  odm_md5=${a:-读不到}"; echo "  copy_md5=${b:-未生成}"; if [ -n "$a" ] && [ "$a" = "$b" ]; then echo "  → neutralized（系统现在读到的就是中和表）"; else echo "  → stock（按出厂温控运行）"; fi; echo "  mountinfo=$(grep -cF " $f " /proc/self/mountinfo 2>/dev/null) 条（仅对照；0 条也不代表未生效）"; echo "== B. 实际读到的档位表 =="; echo "gear_total=$(grep -c "<gear_config" "$f" 2>/dev/null)"; echo "cpu_off=$(grep -c "cpu=\"-1\"" "$f" 2>/dev/null)"; echo -n "gear5 (期望 cpu=-1): "; grep -m1 "tempGear=\"5\"" "$f" 2>/dev/null | cut -c1-115; echo -n "gear9 (期望 cpu=-1，在 ≤9 中和范围内): "; grep -m1 "tempGear=\"9\"" "$f" 2>/dev/null | cut -c1-115; echo -n "gear10 (期望保留原档 cpu=6): "; grep -m1 "tempGear=\"10\"" "$f" 2>/dev/null | cut -c1-115; echo "== C. Battery（改表后必须重启才重读）=="; echo "pid=$(pidof com.oplus.battery 2>/dev/null)"; echo "== D. 兜底档位 =="; echo "oiface=$(getprop persist.sys.oiface.enable 2>/dev/null)"; n=0; for z in /sys/class/thermal/thermal_zone*; do grep -q "^disabled" "$z/mode" 2>/dev/null && n=$((n+1)); done; echo "zones_disabled=$n"; echo "== E. 四簇当前上限（满频值 2265600/3148800/2956800/3302400）=="; for p in 0 2 5 7; do echo "  policy$p max=$(cat /sys/devices/system/cpu/cpufreq/policy$p/scaling_max_freq 2>/dev/null)"; done'
   }
  ]},
 { group: '可选禁用服务', groupIcon: 'apps--outlined', items: [
@@ -1073,6 +1179,9 @@ var FEATURES = [
 //   避开 KernelSU 只读的 webroot，且模块升级不覆盖配置）
 var CONFIG_PATH = '/data/adb/coloros_optimize/config.json';
 var PROP_PREFIX = 'persist.sys.coloros16_optimize_gui.';   // 仅兼容旧属性读取
+// 【v2.3.34】更新提示数据源：与 module.prop 的 updateJson 指向同一个文件。
+// 只取 version / versionCode 做数值比较；不读取 zipUrl、不提供下载跳转。
+var UPDATE_JSON_URL = 'https://raw.githubusercontent.com/starlifezzz/Logd_Disabler_ColorOS16/main/update.json';
 
 function ksuExec(cmd) {
   return new Promise(function(resolve) {
@@ -1159,6 +1268,21 @@ var app = Vue.createApp({
       // 一次 exec 取整表，checkItem 本地算三态；null = 快照不可用（回退逐条 verifyCmd）
       pmSnap: null,
       moduleVersion: 'v1.4',
+      moduleVersionCode: 0,
+      // 【v2.3.34】更新提示：只比较 versionCode；失败静默，不误报“已是最新”
+      update: { available: false, version: '', remoteCode: 0, localCode: 0, error: '' },
+      // 【v2.3.34】健康自检：只读，rows 为空时卡片不显示任何行
+      healthRows: [],
+      healthFail: 0,
+      healthBusy: false,
+      // 【v2.3.34】使用说明对话框开关（原常驻卡片改为按需弹出）
+      // 【v2.3.35】拆成三处就近入口：备份说明 / 优化项页使用说明 / 日志页说明
+      tipsOpen: false,
+      guideOpen: false,
+      logTipsOpen: false,
+      // 【v2.3.34】备份文件一级列表（Download 下全部备份，卡片内直接展示）
+      importList: [],
+      importDiag: '',
       ksuVersion: 'KernelSU',
       selinuxStatus: '检测中...',
       // 【SYSTEM CONFIG】真机信息：mounted 内 loadDeviceInfo 以 getprop 动态读取
@@ -1220,6 +1344,7 @@ var app = Vue.createApp({
       var before = this.perfState.before;
       var after = this.perfState.after;
       var rows = [
+        // 【v2.3.35】列名保持原语义（时间戳已移出表头，宽度足够；首列 nowrap 保证不折行）
         { key: 'ram', name: '内存占用' },
         { key: 'cpu', name: 'CPU 负载' },
         { key: 'procs', name: '运行进程数' }
@@ -1390,23 +1515,28 @@ var app = Vue.createApp({
     exportConfig: function() {
       var self = this;
       if (!this.config) { this.addLog('无可导出的配置（config 未加载）', 'warn'); return; }
-      this.showConfirm('导出配置', '把当前全部开关与白名单备份到 Download/coloros_optimize_config.json，覆盖同名旧备份文件？', function() {
+      this.showConfirm('导出配置', '把当前全部开关与白名单备份到 Download/coloros_optimize_config_时间戳.json？\n\n· 每次导出生成新文件，不覆盖既有备份\n· 导入时可在列表里选任意一份恢复', function() {
         self._doExportConfig();
       });
     },
-    // 导出到 /storage/emulated/0/Download/coloros_optimize_config.json
+    // 导出到 /storage/emulated/0/Download/coloros_optimize_config_<时间戳>.json
     _doExportConfig: function() {
       var self = this;
       this.cfgOpBusy = true;
       var json = JSON.stringify(this.config, null, 2);
       var b64 = btoa(unescape(encodeURIComponent(json)));
-      // 先确保 Download 目录存在，再写文件（原子写 tmp+mv）
-      var cmd = 'mkdir -p /storage/emulated/0/Download 2>/dev/null; echo "' + b64 + '" | base64 -d > /storage/emulated/0/Download/coloros_optimize_config.json.tmp && mv /storage/emulated/0/Download/coloros_optimize_config.json.tmp /storage/emulated/0/Download/coloros_optimize_config.json && echo OK';
+      // 【v2.3.34】改为带时间戳的独立文件：多次备份互不覆盖，导入列表才能选历史版本。
+      // 先确保 Download 目录存在，再写 tmp + mv（原子写，失败不留半截文件）
+      var cmd = 'D=/storage/emulated/0/Download; mkdir -p "$D" 2>/dev/null; '
+        + 'N="$D/coloros_optimize_config_$(date +%Y%m%d-%H%M%S).json"; '
+        + 'echo "' + b64 + '" | base64 -d > "$N.tmp" && mv "$N.tmp" "$N" && echo "OK:$N"';
       sh(cmd).then(function(r) {
         self.cfgOpBusy = false;
-        if (/OK/.test(r.stdout)) {
-          self.addLog('✅ 配置已导出到 /storage/emulated/0/Download/coloros_optimize_config.json');
+        var m = String(r.stdout || '').match(/OK:(\S+)/);
+        if (m) {
+          self.addLog('✅ 配置已导出到 ' + m[1]);
           self.showSnack('✅ 配置已导出到 Download 目录');
+          self.refreshImportList();   // 导出后立即把新文件显示到列表里
         } else {
           self.addLog('导出失败: ' + (r.stderr || '未知'), 'error');
           self.showSnack('❌ 导出失败（详见日志页）');
@@ -1414,10 +1544,66 @@ var app = Vue.createApp({
       });
     },
     // 导入配置（带二次确认，防误触）——导入会覆盖当前配置并立即批量改 pm，确认后才执行
-    importConfig: function() {
+    refreshImportList: function() {
       var self = this;
-      this.showConfirm('导入配置', '将用备份文件【覆盖同名开关与白名单】，并立即按备份重新执行全部 pm 同步。\n\n· 备份里没有的开关（新版新增项）保持当前值，不会被关掉\n· 备份里已不存在的旧键会被忽略（日志会列出）\n· 当前未备份的改动会丢失\n\n确认导入？', function() {
-        self._doImportConfig();
+      // 【v2.3.34】备份文件一级列表：分两步走（不依赖 glob / printf / 管道）：
+      //   ① ls -1 列目录；② 对筛出的文件名做一次多文件 stat（字面路径）。
+      // 实测 adb shell 的 for+glob+printf 组合可用，但 WebUI exec 环境里结果为空，
+      // 换成这两条最基础的命令，避免 shell 方言差异。
+      this.importList = [];
+      this.importDiag = '';
+      sh('ls -1 /storage/emulated/0/Download 2>/dev/null').then(function(r) {
+        var names = String(r.stdout || '').split('\n').map(function(s) { return s.trim(); })
+          .filter(function(n) { return /^(coloros_optimize_config[A-Za-z0-9._-]*\.json|coloros16_config\.json)$/.test(n); });
+        if (!names.length) {
+          self.importDiag = 'ls 退出码 ' + r.errno + '，目录内 0 个匹配文件';
+          self.addLog('备份列表为空：' + self.importDiag, 'warn');
+          return;
+        }
+        var paths = names.map(function(n) { return '/storage/emulated/0/Download/' + n; });
+        // 文件名已过白名单正则（无空格/特殊字符），拼进命令安全
+        sh("stat -c '%Y|%s|%n' " + paths.join(' ') + ' 2>/dev/null').then(function(r2) {
+          self.importList = self.parseImportList(r2.stdout);
+          if (!self.importList.length) {
+            self.importDiag = 'stat 退出码 ' + r2.errno + '，输出 ' + String(r2.stdout || '').length + ' 字节';
+            self.addLog('备份列表解析为空：' + self.importDiag, 'warn');
+          }
+        });
+      });
+    },
+    // 解析「mtime|size|path」行；非法行/非法路径直接丢弃（路径白名单见 _doImportConfig）
+    parseImportList: function(out) {
+      var list = [];
+      var pad = function(n) { return ('0' + n).slice(-2); };
+      String(out || '').split('\n').forEach(function(ln) {
+        ln = ln.trim();
+        if (!ln) return;
+        var p = ln.split('|');
+        if (p.length < 3) return;
+        var ts = parseInt(p[0], 10);
+        var size = parseInt(p[1], 10);
+        var path = p.slice(2).join('|');
+        if (!isFinite(ts)) return;
+        if (!/^\/storage\/emulated\/0\/Download\/[A-Za-z0-9._-]+\.json$/.test(path)) return;
+        var d = new Date(ts * 1000);
+        list.push({
+          path: path,
+          name: path.split('/').pop(),
+          size: isFinite(size) ? size : 0,
+          ts: ts,
+          date: d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())
+              + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes())
+        });
+      });
+      list.sort(function(a, b) { return b.ts - a.ts; });
+      return list;
+    },
+    // 选中某份备份 → 二次确认（覆盖语义不变）→ 执行导入
+    pickImport: function(path) {
+      var self = this;
+      var name = String(path || '').split('/').pop();
+      this.showConfirm('导入配置', '将用 ' + name + ' 【覆盖同名开关与白名单】，并立即按备份重新执行全部 pm 同步。\n\n· 备份里没有的开关（新版新增项）保持当前值，不会被关掉\n· 备份里已不存在的旧键会被忽略（日志会列出）\n· 当前未备份的改动会丢失\n\n确认导入？', function() {
+        self._doImportConfig(path);
       });
     },
     // 导入：读取 Download 的备份文件，覆盖当前配置并**重新执行 pm 同步**（立即生效）
@@ -1425,15 +1611,24 @@ var app = Vue.createApp({
     // 用户导入后修改某项（pm 即时生效为 B）再导入恢复 config=A，
     // 但 pm 仍是 B → 双向校验报"期望禁用却仍启用" → 开关显示 pending（未恢复）。
     // 现在导入后对全部包类功能按新 config 重新 pm disable/enable，真正恢复。
-    _doImportConfig: function() {
+    _doImportConfig: function(path) {
       var self = this;
       this.cfgOpBusy = true;
-      sh('f=/storage/emulated/0/Download/coloros_optimize_config.json; [ -s "$f" ] && cat "$f" || cat /storage/emulated/0/Download/coloros16_config.json 2>/dev/null').then(function(r) {
+      // 路径来自目录列举，仍在执行前二次校验：只允许 Download 下的普通 json 文件名
+      // （防注入 / 防越界读取，路径里任何空格、分号、$() 都会被正则拒绝）
+      if (!/^\/storage\/emulated\/0\/Download\/[A-Za-z0-9._-]+\.json$/.test(String(path || ''))) {
+        this.cfgOpBusy = false;
+        this.addLog('导入失败：非法备份路径 ' + path, 'error');
+        this.showSnack('❌ 非法备份路径');
+        return;
+      }
+      this.addLog('读取备份：' + path);
+      sh('cat ' + path + ' 2>/dev/null').then(function(r) {
         var out = String(r.stdout || '').trim();
         if (!out) {
           self.cfgOpBusy = false;
-          self.addLog('未找到备份文件：/storage/emulated/0/Download/coloros_optimize_config.json（新名）与 coloros16_config.json（旧名）均不存在或为空', 'warn');
-          self.showSnack('⚠️ 未找到备份文件（新名 / 旧名都查过了）');
+          self.addLog('备份文件为空或读取失败：' + path, 'warn');
+          self.showSnack('⚠️ 备份文件为空或读取失败');
           return;
         }
         var cfg = null;
@@ -2275,7 +2470,7 @@ var app = Vue.createApp({
         var selfT = this;
         e.target.checked = false;
         this.showConfirm('开启去温控？（⚠️ 高风险）',
-          '解除温控后机身与电池将持续高温，会加速电池老化、长期使用有鼓包风险（电池与充电安全保护仍保留）。重启后生效。确认开启？',
+          '解除温控后机身与电池将持续高温，会加速电池老化、长期使用有鼓包风险（电池与充电安全保护仍保留）。做法是开机时中和 Oplus 温控档位表（tempGear ≤ 9 不降频，含微信/QQ 等场景档位表；10 以上档位仍保留原厂策略），需重启生效。确认开启？',
           function() {
             selfT._thermalConfirmPass = true;
             e.target.checked = true;
@@ -2849,13 +3044,119 @@ var app = Vue.createApp({
       }
     },
     // ---------- OPT-1: 一键全部优化 —— v2.3.19 按需求整体删除（入口按钮同步下线）----------
-    // ---------- OPT-3: 「检查更新」已按需求整体移除 ----------
-    // 理由：KernelSU 管理器本身就会读 module.prop 的 updateJson 字段做更新检测，
-    //       WebUI 再实现一份等于多一个维护点。
-    //       （该功能原先还存在缺陷：设备上无 update.json → 走 curl 拉远程，
-    //        而远程 update.json 版本过旧，加上用字符串不等比较，
-    //        会把旧版本报成「发现新版本」。）
-    // 保留：module.prop 的 updateJson 字段 —— 那是 KSU 自带检测的依据，不动。
+    // ---------- 【v2.3.34】更新提示（只提示有新版，不提供下载跳转）----------
+    // 历史：v2.3.19 曾整体移除 WebUI 侧更新检查（KSU 管理器已自带；旧实现用字符串比较会误报）。
+    // 现在按需求恢复「只提示」：
+    //   - 本地 module.prop 的 versionCode 与远程 update.json 的 versionCode 做数值比较
+    //   - 仅在 remote > local 时提示；相等/更小不提示
+    //   - 网络失败、HTTP 错误、JSON/versionCode 解析失败一律静默（绝不显示“已是最新”）
+    //   - 不读取 zipUrl，不提供下载按钮或跳转
+    checkUpdate: function(silent) {
+      var self = this;
+      if (!self.moduleVersionCode) return;
+      fetch(UPDATE_JSON_URL, { cache: 'no-store' }).then(function(r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      }).then(function(j) {
+        var rc = parseInt(j && j.versionCode, 10);
+        if (!isFinite(rc)) throw new Error('versionCode 无法解析');
+        self.update.remoteCode = rc;
+        self.update.localCode = self.moduleVersionCode;
+        if (rc > self.moduleVersionCode) {
+          self.update.available = true;
+          self.update.version = String(j.version || ('code ' + rc));
+          self.showSnack('⬆️ 发现新版本 ' + self.update.version);
+        } else {
+          self.update.available = false;
+          self.update.version = '';
+          if (!silent) self.showSnack('✅ 已是最新版本');
+        }
+      }).catch(function(e) {
+        // 静默失败：卡片不显示提示，日志留痕便于排查（不提示“已是最新”）
+        self.update.available = false;
+        self.update.error = String((e && e.message) || e);
+        self.addLog('更新检查失败（已静默）：' + self.update.error, 'warn');
+      });
+    },
+    // ---------- 【v2.3.34】健康自检（只读，不改任何设备状态）----------
+    runHealth: function() {
+      var self = this;
+      if (self.healthBusy) return;
+      self.healthBusy = true;
+      // 【v2.3.35】新增两项判定，替换原来恒定 PASS 的「当前禁用包」计数行：
+      //   ① config.json 结构完整性——导入坏文件/写入中断后 service.sh 每开机静默失效，
+      //      界面上完全看不出来，这是唯一能提前发现的信号（设备无 jq，用首尾字节判 {} 包裹）；
+      //   ② 三个启动脚本的可执行位——刷入后权限丢失会静默不跑（cloud_hosts.sh 由 source 调用，不需要 +x）。
+      // 保守起见 config 缺失（全新安装还没动过开关）算正常，只有「存在但被截断」才判 FAIL。
+      var cmd = 'L=$(getprop init.svc.logd 2>/dev/null); S=$(stat -c %s /system/bin/logd 2>/dev/null); B=0; '
+        + 'for b in /system_ext/bin/midasd /system_ext/bin/ostatsd /system_ext/bin/ostats_pullerd '
+        + '/system_ext/bin/ostats_tpd /system_ext/bin/criticallog /vendor/bin/subsystem_ramdump; do '
+        + '[ "$(stat -c %s $b 2>/dev/null)" = "0" ] && B=$((B+1)); done; '
+        + 'echo "logd|$L|$S"; echo "bins|$B"; '
+        + 'echo "mm|$(grep -c mediametrics /proc/mounts 2>/dev/null)"; '
+        + 'C=/data/adb/coloros_optimize/config.json; '
+        + 'if [ -s "$C" ]; then A=$(head -c1 "$C"); B2=$(tail -c1 "$C"); '
+        + '[ "$A" = "{" ] && [ "$B2" = "}" ] && CFG=1 || CFG=0; else CFG=-1; fi; '
+        + 'echo "cfg|$CFG"; '
+        + 'D=/data/adb/modules/Logd_Disabler_ColorOS16; '
+        + 'if [ -d "$D" ]; then SHX=0; for s in service.sh post-fs-data.sh boot-completed.sh; do '
+        + '[ -x "$D/$s" ] && SHX=$((SHX+1)); done; else SHX=-1; fi; '
+        + 'echo "shx|$SHX"; '
+        + 'echo "err|$(grep -c ERROR /data/adb/logd_disabler/service.log 2>/dev/null)"';
+      sh(cmd).then(function(r) {
+        var kv = {};
+        String(r.stdout || '').split('\n').forEach(function(ln) {
+          var i = ln.indexOf('|');
+          if (i > 0) kv[ln.slice(0, i).trim()] = ln.slice(i + 1).trim();
+        });
+        if (r.errno !== 0 || !kv.logd) {
+          self.healthRows = [{ key: 'err', label: '读取', ok: false, text: '读取失败（errno=' + r.errno + '）' }];
+          self.healthFail = 1;
+          self.healthBusy = false;
+          return;
+        }
+        var rows = [];
+        var lp = kv.logd.split('|');
+        var lstate = lp[0] || '?';
+        var lsize = lp[1] || '?';
+        var logdOk = (lsize === '0' && lstate !== 'running');
+        // 【v2.3.35】通过时只显示 PASS。真机竖屏值列只剩 ~220px，原来
+        //   「PASS · 服务 stopped / 二进制 0 B」会被挤到贴标签并被省略号截断（用户截图）；
+        //   证据只在 FAIL 时才有诊断价值，通过时纯占宽度。
+        rows.push({ key: 'logd', label: 'logd', ok: logdOk,
+          text: logdOk ? 'PASS' : 'FAIL · ' + lstate + ' / ' + lsize + ' B' });
+        var bn = parseInt(kv.bins, 10);
+        var binOk = (bn === 6);
+        rows.push({ key: 'bins', label: '日志二进制', ok: binOk,
+          text: binOk ? 'PASS' : 'FAIL · ' + (isFinite(bn) ? bn : '?') + '/6 已置空' });
+        var mm = parseInt(kv.mm, 10);
+        var mmOk = (mm === 0);
+        rows.push({ key: 'mm', label: 'mediametrics', ok: mmOk,
+          text: mmOk ? 'PASS' : 'FAIL · 音频挂载 ' + mm + ' 处' });
+        var cfgv = parseInt(kv.cfg, 10);
+        var shx = parseInt(kv.shx, 10);
+        // 【v2.3.35】文案一轮收紧：PASS 时只显示 PASS（细节只在失败时才有意义，
+        //   否则「PASS · config 完整 · 脚本 3/3 可执行」这一串会把值列挤到标签上——
+        //   实测截图里出现「配置/脚本PASS · config 完整 / 脚本 3/3 可执…」贴字并被省略号截断）。
+        // config 缺失(-1) 视为正常：全新安装还没动过开关；只有「存在但首尾不是 {}」才判 FAIL。
+        // 失败原因用短词并以 / 连接：值列是 nowrap + ellipsis，两项同时失败时
+        // 「· 」分隔会把文本撑到 26 字符，真机宽度放不下就被截断成「可执…」。
+        var why = [];
+        if (cfgv === 0) why.push('配置截断');
+        if (shx === -1) why.push('无模块目录');
+        else if (shx !== 3) why.push('脚本 ' + (isFinite(shx) ? shx : '?') + '/3');
+        var filesOk = (cfgv !== 0) && (shx === 3);
+        rows.push({ key: 'files', label: '配置/脚本', ok: filesOk,
+          text: filesOk ? 'PASS' : ('FAIL · ' + (why.length ? why.join('/') : '未知')) });
+        var er = parseInt(kv.err, 10);
+        var erOk = (er === 0);
+        rows.push({ key: 'err', label: '服务日志 ERROR', ok: erOk,
+          text: erOk ? 'PASS' : 'FAIL · ' + (isFinite(er) ? er : '?') + ' 条' });
+        self.healthRows = rows;
+        self.healthFail = rows.filter(function(x) { return !x.ok; }).length;
+        self.healthBusy = false;
+      });
+    },
     // ---------- OPT-5: 保存日志到文件 ----------
     saveLog: function() {
       var self = this;
@@ -2926,10 +3227,18 @@ var app = Vue.createApp({
     // 读取模块版本（module.prop）
     // id 于 2026-12-11 回退为注册 ID，安装目录变回 Logd_Disabler_ColorOS16；
     // 过渡期可能还留着 v2.3.32 的 coloros_optimize 目录，按序取第一个存在的。
-    sh('for d in /data/adb/modules/Logd_Disabler_ColorOS16 /data/adb/modules/coloros_optimize; do v=$(grep -m1 "^version=" "$d/module.prop" 2>/dev/null); [ -n "$v" ] && { echo "$v"; break; }; done').then(function(r) {
+    sh('for d in /data/adb/modules/Logd_Disabler_ColorOS16 /data/adb/modules/coloros_optimize; do v=$(grep -m1 "^version=" "$d/module.prop" 2>/dev/null); c=$(grep -m1 "^versionCode=" "$d/module.prop" 2>/dev/null); [ -n "$v" ] && { echo "$v"; echo "$c"; break; }; done').then(function(r) {
       var m = r.stdout.match(/version=(.+)/);
       if (m) self.moduleVersion = m[1].trim();
+      var c = r.stdout.match(/versionCode=(\d+)/);
+      if (c) self.moduleVersionCode = parseInt(c[1], 10);
+      // 【v2.3.34】拿到本地版本号后再检查更新；启动时静默，只有确实有新版本才弹提示
+      self.checkUpdate(true);
     });
+    // 【v2.3.34】打开 WebUI 时跑一次只读健康自检
+    this.runHealth();
+    // 【v2.3.34】加载备份文件列表（一级展示在配置卡里）
+    this.refreshImportList();
     // 读取 KernelSU 版本
     sh('cat /data/adb/ksu/version 2>/dev/null || cat /data/adb/ksu/ksud_version 2>/dev/null || echo "KernelSU"').then(function(r) {
       var v = r.stdout.trim();

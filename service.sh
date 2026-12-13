@@ -895,12 +895,19 @@ fi
 # 【原理·档①】每次开机把【白名单】温控 zone 置 disabled、限频/降亮阀门【先快照后清零】。
 #        白名单只含 CPU/GPU/表面温感（含 ColorOS 分层拟合温感 shell_front/frame/back）；
 #        bcl / ibat / usb / PMIC / 充电 / Modem / 相机 等 73 个安全 zone 一律不碰。
+# 【⚠️ 2026-12-13 实测后定位（Ace5/COS16）：本档对实际降频无效，保留仅作兜底】
+#        实测该机型 /sys/class/thermal/cooling_device* 与 cpufreq 的绑定数为 0
+#        （无 cooling_device 的 device 链接到 policy），thermal-engine 也无规则句柄；
+#        禁用 zone/清零阀门后，满载仍按 Oplus 档位表掉 L2/L3。
+#        真正的降频闸门是 /odm/etc/temperature_profile/sys_thermal_control_config.xml，
+#        由 post-fs-data.sh 的【档③】在开机时 bind 中和。本档保留的原因：对绑定数非 0 的
+#        机型仍可能有效，且改动面为零风险；【不要】据此认为它是"去温控的开关"。
 # 【警告】解除温控后机身与电池持续高温，长期使用加速电池老化、存在鼓包风险；
 #        tsens 临界硬件断电与 PMIC OCP 属硬件层，本块无法也无意关闭。
 #        oiface/horae 本体在 onservices 白名单内，本模块【不禁用任何温控进程】（档②仅软抑制属性，
 #        见 post-fs-data.sh）。
 # 【回滚】sysfs 每次开机重置 → 关闭本项重启即恢复；
-#        卸载模块时 uninstall.sh 第 4b 节立即恢复（zone 回 enabled + 阀门按快照回写）。
+#        卸载模块时 uninstall.sh 第 4b 节立即恢复（zone 回 enabled + 阀门按快照回写 + 档③ umount）。
 _thermal_apply() {
     _zn=0
     for z in /sys/class/thermal/thermal_zone*; do

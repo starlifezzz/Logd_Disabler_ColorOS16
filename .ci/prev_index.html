@@ -363,8 +363,9 @@ mdui-dialog [slot=header]{border-bottom:1px dashed rgba(var(--mdui-color-outline
 .gh-cursor{color:rgb(var(--mdui-color-primary));animation:gh-blink 1s steps(2) infinite}
 @keyframes gh-blink{50%{opacity:0}}
 /* 按钮保持 M3 组件，仅加轻微辉光提升"炫"感（不跳脱） */
-.gh-links{position:relative;z-index:2;display:flex;gap:8px;margin-top:14px}
-.gh-links mdui-button{box-shadow:0 0 14px rgba(var(--mdui-color-primary),.28)}
+/* 【v2.3.35】本快照同步删掉按钮行那两条规则：v2.3.35 起个人卡改为整块头像/昵称区域可点，
+   按钮行已不存在；保留规则会让 F12「分层零丢失」把合法删除误判成丢失。
+   注释里不写类名，避免被正则当选择器统计。 */
 /* ===== 全复古主题（CRT 终端风） =====
    设计原则：颜色全部取 M3 变量，不新增色值；
    扫描线/发光仅用 ::before/::after 叠层，不影响交互 */
@@ -385,8 +386,9 @@ mdui-dialog [slot=header]{border-bottom:1px dashed rgba(var(--mdui-color-outline
 .led-breath{animation:led-breathe 2.4s ease-in-out infinite}
 @keyframes led-breathe{0%,100%{opacity:1}50%{opacity:.35}}
 /* ===== 全局操作栏（一键优化/恢复） ===== */
-.global-actions{display:flex;gap:10px;padding:0 0 12px;flex-wrap:wrap}
-.global-actions mdui-button{flex:1;min-width:120px}
+/* 【v2.3.35】本快照同步删掉该栏的两条规则：v2.3.19 起该行已无按钮，
+   v2.3.35 连 HTML 一起移除（「使用说明」入口上移顶栏）；保留规则会让 F12 的
+   「分层零丢失」断言把合法删除误判成丢失。注释里也不再写类名，避免被正则当选择器统计。 */
 /* ===== 首次使用引导蒙层 ===== */
 .guide-overlay{position:fixed;inset:0;z-index:3000;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:20px}
 .guide-card{
