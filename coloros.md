@@ -583,3 +583,98 @@ maxVersionCode: 62    stable: {tag: v2.3.29, versionCode: 62, publishedAt: 2026-
    的结论，换通道（jsDelivr / API / 站点页面）复验一次再下。
 2. **CDN 缓存是有状态的**：讲不出「我用了哪条通道」的读数，不能当证据写进结论。
 3. **锁文件优先于状态文件**：`sources.lock.json` 才是客户端取版本与摘要的依据，`status.json` 只是展示层。
+
+---
+
+## 去温控实测：真正降频的是 Oplus 档位表，不是 `/sys/class/thermal`（2026-12-13）
+
+### 现象
+
+旧版「去温控」做的是 `/sys/class/thermal` 那一路：白名单 zone 置 `disabled`（Ace5 实测 31 个）、
+`cooling_device*/cur_state` 清零、`persist.sys.oiface.enable=0`。三项全开、重启、8×`yes` 满载复现：
+
+```
+皮肤 53°C  →  policy0/2/5/7 = 1920/2438/2438/1939MHz     （= 档位表 thermal_cpulevel 的 L2）
+```
+
+即**开关是开的、自查看起来是绿的、频率照样被掐**。静止态完全看不出来（那时本来就在满频），
+只在持续满载十几秒后才现形。
+
+### 取证：按顺序排掉三层
+
+| 层 | 检查 | 结果 |
+|---|---|---|
+| 内核 thermal framework | `for c in /sys/class/thermal/cooling_device*; do readlink -f "$c/device"; done` | **0 条**指向 `cpufreq/cpu*`：CPU/GPU 频点从未被注册成 cooling device |
+| thermal-engine | 是否持有规则文件、`cur_state` 写句柄 | 无规则句柄；无进程对 `cur_state` 持写 fd |
+| 用户态直接改频 | 遍历 `/proc/*/fd` 找 `scaling_max_freq` 写句柄 | 0 个 |
+
+三层都空 → 降频既不是内核 thermal framework 干的，也不是某个进程直接写 sysfs。继续往上，落在
+**`/odm/etc/temperature_profile/sys_thermal_control_config.xml`**（root:root 644、102960 B、
+`u:object_r:vendor_configs_file:s0`）：
+
+- `thermal_cpulevel`（level 0–4）：每档一张 `boostCeiling` / 频率表；
+- `thermal_gpulevel`：GPU 档位；
+- `globalPolicy`：654 条 `gear_config`（温度档 1–19，每档给出 `cpu` / `gpu` / `restrict` / `charge` /
+  `brightness` / `modem` / `disFlashlight` / `disCamera` / `stopCameraVideo` 的档位索引）；
+- `specificScene`：291 条同结构 `gear_config`（微信 / QQ 等场景各一套）。
+
+链路：`com.oplus.battery` 读这张表 → Oplus 性能 HAL → `vendor.qti.hardware.limits` 把 `cpulevel`
+的频率上限写进 `policy*/scaling_max_freq`。读表是 **open-read-close、不留持久 fd**，所以改表只有两条
+生效路径：开机早期就挂好，或者事后重启 `com.oplus.battery`。
+
+### 做法（`post-fs-data.sh` 档③）
+
+1. 开机（`post-fs-data`，本机实测 **+8s**，早于系统服务）读原表，awk 生成中和副本：
+   **所有** `gear_config` 块（`globalPolicy` + `specificScene`）中 `tempGear <= 9` 的
+   `cpu` / `gpu` 改成 `-1`，其余字段与 `tempGear >= 10` 的行**逐字节不动**；
+2. 校验：`gear_config` 条数一致、`</specificScene>` 闭合在位、`cpu="-1"` 条数符合预期；
+3. 按原文件 SELinux 上下文 `chcon` 后 `mount -o bind` 覆盖——**不写 `/odm`**，卸载/关开关即还原；
+4. 把挂载时刻（uptime 秒）写进 `/data/adb/logd_disabler/thermal_bind_at`；`boot-completed.sh` 只在
+   「`com.oplus.battery` 启动时刻早于挂载时刻」时才 `kill -9` 它一次，令其重读中和表
+   （时序正确时**完全不动作**，不是每次开机盲杀）。
+
+只改 `cpu` / `gpu` 两个字段是有意的：`restrict` / `charge` / `brightness` / `modem` / `disCamera`
+全部保留，所以 gear 8 起的充电限流、降亮度、限 modem、禁手电 / 摄像头照旧生效。
+
+### 实测数据（Ace5 / ColorOS16，8×`yes`，`policy0/2/5/7` 每 5s 采样）
+
+| 档位表 | 皮肤峰值 | cpuss-3 峰值 | 命中 L2/L3 档值（1920/2438/1939/2323/1708/1689/2131） |
+|---|---|---|---|
+| 原厂表 | 54.4°C | 87.6°C | **104**（皮肤 53°C 起锁 `1920/2438/2438/1939`） |
+| 中和 `≤7`，仅 `globalPolicy` | 53.0 / 54.4°C | 87.2 / 87.6°C | 0 |
+| 中和 `≤7`，全块 | 56.6°C | 87.6°C | **27**（第 48 个采样、皮肤 56.4°C 时进 gear 8 掉 L2） |
+| 中和 `≤9`，全块（现默认） | 54.5°C（8 分钟、96 采样） | 86.4°C | **0** |
+
+**结论：决定掉不掉频的是「中和到第几档」，不是「中和了几个块」。** 扩域到 `specificScene` 只是
+把场景表这一漏洞补上（`cpu="-1"` 193 → 283 条），在这个温区没有带来可测改善；真正把 56.4°C
+那个触发点移走的是 N=7 → N=9（`cpu="-1"` → 380 条）。N=9 环境不够热，8 分钟只到 54.5°C 就热平衡，
+`tempGear >= 10` 的触发温度**没测到**。
+
+### 残余：`2572/2572/2169` 平台期与本项无关
+
+满载起手的 20~90 秒，gold / titanium / prime 常停在 `2572/2572/2169MHz`，之后自行放开到满频。三条证据：
+
+1. **原厂表同样出现**：未做任何中和的那一轮，前 6 个采样就是 `2265/2572/2572/2169`；
+2. 估值对得上：这三个值正是 `thermal_cpulevel` 的 `boostCeiling`（gold / titanium `2572800`、prime `2169600`）；
+3. 全档中和（N=19）后平台期**依然存在**，只是放开时刻 run-to-run 波动（三次探测 18s ~ 60s 不等）。
+
+**诚实边界**：值完全一致只能证明「与 `boostCeiling` 相符」，**没有抓到写 `scaling_max_freq` 的进程**，
+归属属推断。别把它当成「档位表没中和干净」去改代码——改不动，也和掉频无关。
+
+### 三个踩过的坑
+
+1. **`/proc/mounts` 看不到 bind**：KSU 的 magic mount 只体现在 `/proc/self/mountinfo` 与 `mount` 输出里，
+   `grep -c … /proc/mounts` 恒为 0。判据因此改成 **md5 内容比对**（原表 vs 中和副本），
+   这样还能识别「挂上了但副本过期」（上次开机残留、本次生成失败、档位改了但没重新生成）。
+2. **只中和 `globalPolicy` 不够**：`specificScene` 里微信 / QQ 等场景在 `tempGear <= 7` 也写 `cpu=3/5`，
+   只改通用表的话切到这些场景照样降频。
+3. **toybox `grep` 不认 `\|`**：`grep 'a\|b'` 静默 0 命中，白查半天；分开 grep 或改用 `-e`。
+
+### 教训
+
+1. **改 sysfs 没效果时，先证明「谁在写这个值」**。本次若不是先确认 cooling device 绑定数为 0、
+   `cur_state` 与 `scaling_max_freq` 都无写句柄，就会一直困在 `/sys/class/thermal` 里加开关。
+2. **厂商配置表要先问「谁读它、读几次」**：`open-read-close` 读法决定了唯一可行做法是「开机早期挂
+   中和副本」，也决定了 WebUI 改完必须重启才生效。
+3. **「开关开着但没效果」= 判据错，不是功能没用**。旧判据只证明「zone 被 disable 了」，
+   完全没覆盖真正下发降频的那条路径——绿的自查给了假的安心。
