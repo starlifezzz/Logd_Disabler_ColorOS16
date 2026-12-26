@@ -9,16 +9,16 @@
 #           新增禁用项只需在 PKG_TABLE 加一行，无需新增逻辑块
 # ================================================================
 
-PROP_PREFIX="persist.sys.coloros16_optimize_gui."   # 仅用于旧属性迁移（v1.x 兼容）
-CONFIG="/data/adb/coloros_optimize/config.json"
-WORK_DIR="/data/adb/logd_disabler"
+MODDIR=${0%/*}
+
+# 公共库：CONFIG / WORK_DIR / PROP_PREFIX 默认值 +
+#   log / is_on / is_off / get_keep / is_late_load_root / detect_late_load_root /
+#   init_pmx / pmx / pmx_verbose / ALL_KEYS / KEEP_KEYS / DEFAULT_ON_KEYS（单一来源）
+. "$MODDIR/lib/common.sh"
+
 LOG_FILE="$WORK_DIR/service.log"
-
+LOG_TS_MODE="date"          # late_start 时钟已同步，用日期时间戳（跨开机可读）
 mkdir -p "$WORK_DIR"
-
-log() {
-    echo "[$(date '+%Y-%m-%d %H:%M:%S')] $1" >> "$LOG_FILE"
-}
 
 # 【C 改造】日志轮转：超过 2000 行只保留最近 500 行。
 #   原 log() 只有 >>，实测已累积到 1.3MB / 159 次开机（≈8.2KB/次），无界增长。
@@ -33,7 +33,15 @@ if [ -f "$LOG_FILE" ]; then
     fi
 fi
 
+# ===================== 临时 root（late-load）判定 =====================
+# 判定函数统一在 lib/common.sh（is_late_load_root / detect_late_load_root），
+# 三个脚本共用一份，避免三处副本漂移。
+detect_late_load_root
+
 log "========== service.sh 开始执行 =========="
+if [ "$LATE_LOAD_ROOT" = "1" ]; then
+    log "[环境] 检测到临时 root（late-load）：跳过持久化项（pm disable / persist 属性 / Settings.Global），仅执行瞬态优化"
+fi
 # 【v2.1.2】开始即写入"运行中"标记（status=running），结束后覆写为 status=ok。
 # WebUI 检测逻辑：读到 running/无文件 → 判定为开机优化未完成，跳过 Warn，
 # 避免时序竞态误报（WebUI 早于 service.sh 完成 verifyCmd）。
@@ -42,28 +50,7 @@ echo "status=running" >> "$WORK_DIR/service_status.log"
 
 # ===================== 配置读取 =====================
 # 【v2.0】所有开关状态统一从 config.json 读取（WebUI 唯一写入者）
-is_on() {
-    # 匹配形如 "  "key": true," 或 "  "key": true } 的行
-    grep -qE "[\"']${1}[\"'][[:space:]]*:[[:space:]]*true" "$CONFIG" 2>/dev/null
-}
-
-# 判断开关是否被【显式关闭】（键不存在 = 默认开）
-# 仅用于「默认启用」的项（当前只有 bootfix_masterkey）。
-# 为什么不能直接用 is_on：升级用户的 config.json 里根本没有这个键，
-# 若按 is_on 判会得到"关" → 装了万能钥匙的机器升级后重新卡开机。
-is_off() {
-    grep -qE "[\"']${1}[\"'][[:space:]]*:[[:space:]]*false" "$CONFIG" 2>/dev/null
-}
-
-# 默认启用（=true）的开关键。config 生成时对这些键兜底写 true；
-# 不在 ALL_KEYS 里当普通 false 处理。必须与 WebUI FEATURES 的 defaultOn:true 一一对应。
-DEFAULT_ON_KEYS="bootfix_masterkey"
-
-# 读取 keep 白名单（逗号分隔字符串），无则返回空
-get_keep() {
-    grep -E "[\"']${1}_keep[\"'][[:space:]]*:[[:space:]]*" "$CONFIG" 2>/dev/null \
-        | sed -E 's/.*: *"([^"]*)".*/\1/' | head -1
-}
+# is_on / is_off / get_keep / DEFAULT_ON_KEYS 统一在 lib/common.sh。
 
 # ===================== 安装期备份恢复（2026-12-11） =====================
 # 背景：v2.3.32 的卸载脚本会 rm -rf /data/adb/coloros_optimize（本版共用的配置目录）
@@ -90,13 +77,7 @@ if [ ! -f "$CONFIG" ]; then
     log "[迁移] 未找到 config.json，尝试从旧 persist 属性迁移..."
     CONFIG_DIR="$(dirname "$CONFIG")"
     mkdir -p "$CONFIG_DIR"
-    # 全部 38 个开关 key（含 2 个总开关），与 WebUI FEATURES 一一对应
-    # 历史：v2.3.8 新增数据回传/遥测等 3 项（32 → 35）；v2.3.9 移除 MGLRU（35 → 34，注释未随实际计数更新）
-    #       v2.3.23 新增第三方 SDK 遥测拦截 1 项（block_sdk_telemetry）
-    #       v2.3.29 新增开机崩溃修复 1 项（bootfix_masterkey，默认 true，见 DEFAULT_ON_KEYS）
-    ALL_KEYS="disable_logd block_ota lock_developer_options block_ads_and_tracking kill_redundant_processes system_prop_toggles memory_io_optimization disable_health_services disable_network_monitoring disable_gamespace disable_wallet_services disable_backup_services disable_ai_assistants disable_voice_assistants disable_theme_services disable_network_optimization disable_security_services disable_media_services disable_system_tools disable_speedview disable_quick_search disable_app_recover disable_notification_mgr disable_device_link disable_device_connect disable_remote_control disable_travel_engine disable_settings_related disable_screen_services disable_wifi_log disable_bluetooth_log disable_data_collection disable_telemetry_cloud disable_thermal_control block_cloud_hosts block_scene_hosts block_sdk_telemetry bootfix_masterkey"
-    # keep 白名单 key（有子包的功能）
-    KEEP_KEYS="block_ota_keep block_ads_and_tracking_keep disable_health_services_keep disable_network_monitoring_keep disable_gamespace_keep disable_wallet_services_keep disable_backup_services_keep disable_ai_assistants_keep disable_voice_assistants_keep disable_theme_services_keep disable_network_optimization_keep disable_security_services_keep disable_media_services_keep disable_system_tools_keep disable_speedview_keep disable_quick_search_keep disable_app_recover_keep disable_notification_mgr_keep disable_device_link_keep disable_device_connect_keep disable_remote_control_keep disable_travel_engine_keep disable_telemetry_cloud_keep"
+    # 全部 38 个开关 key（ALL_KEYS）与 keep 白名单（KEEP_KEYS）定义在 lib/common.sh（单一来源）
     {
         echo "{"
         echo "  \"version\": 2,"
@@ -142,7 +123,6 @@ if ! grep -q '"version"' "$CONFIG" 2>/dev/null; then
         {
             echo "{"
             echo "  \"version\": 2,"
-            ALL_KEYS="disable_logd block_ota lock_developer_options block_ads_and_tracking kill_redundant_processes system_prop_toggles memory_io_optimization disable_health_services disable_network_monitoring disable_gamespace disable_wallet_services disable_backup_services disable_ai_assistants disable_voice_assistants disable_theme_services disable_network_optimization disable_security_services disable_media_services disable_system_tools disable_speedview disable_quick_search disable_app_recover disable_notification_mgr disable_device_link disable_device_connect disable_remote_control disable_travel_engine disable_settings_related disable_screen_services disable_wifi_log disable_bluetooth_log disable_data_collection disable_telemetry_cloud disable_thermal_control block_cloud_hosts block_scene_hosts block_sdk_telemetry bootfix_masterkey"
             first=1
             for key in $ALL_KEYS; do
                 # 默认启用的项兜底 true（与上面迁移分支一致）
@@ -266,47 +246,9 @@ _bootfix|com.wifi.masterkey.lite'
 #       也能工作）。
 # ============================================================
 
-# 一次性探测：su 是否可用（root 直连 ksud）
-# 只要 su 能执行且输出包含 root uid 信息即认为可用。
-PMX_USE_SU=0
-if command -v su >/dev/null 2>&1; then
-    SU_TEST=$(su -c "id" 2>&1)
-    if echo "$SU_TEST" | grep -qE "uid=0|root"; then
-        PMX_USE_SU=1
-        log "[pmx] su 提升可用，pm 命令将通过 su 执行"
-    else
-        log "[pmx] ⚠️ su 存在但提升失败($SU_TEST)，将直接调用 pm"
-    fi
-else
-    log "[pmx] ⚠️ 未找到 su 命令，将直接调用 pm"
-fi
-
-# 静默执行（丢弃 stderr，用于状态检查）
-# 【修复 v2.0.1】函数内强制 IFS 为默认值再拼接 "$*"：
-# 防止调用方残留的 IFS（如通用循环曾用 IFS=','）导致
-# su -c 收到 "cmd,package,..." 形式的损坏命令。
-pmx() {
-    local OLDIFS=$IFS
-    IFS=$(printf ' \t\n')
-    if [ "$PMX_USE_SU" = "1" ]; then
-        su -c "$*" 2>/dev/null
-    else
-        "$@" 2>/dev/null
-    fi
-    IFS=$OLDIFS
-}
-
-# 详细执行（保留 stderr，用于采集 result 排错）
-pmx_verbose() {
-    local OLDIFS=$IFS
-    IFS=$(printf ' \t\n')
-    if [ "$PMX_USE_SU" = "1" ]; then
-        su -c "$*" 2>&1
-    else
-        "$@" 2>&1
-    fi
-    IFS=$OLDIFS
-}
+# 一次性探测 su + pmx / pmx_verbose 封装：统一在 lib/common.sh（init_pmx / pmx / pmx_verbose）。
+# 调用点保留在此处：探测时机必须在执行任何 pm 之前。
+init_pmx
 
 # ===================== 等待 PackageManager 真正就绪 =====================
 # 【关键修复 3】service.sh 在 late_start 阶段执行时，PackageManagerService
@@ -351,10 +293,13 @@ fi
 # 【回滚】WebUI 关闭本项后重启，或 pm enable com.wifi.masterkey.lite，或卸载本模块。
 if [ "$PMS_READY" = "1" ]; then
     BOOTFIX_PKG="com.wifi.masterkey.lite"
-    if is_off "bootfix_masterkey"; then
+    if [ "$LATE_LOAD_ROOT" = "1" ]; then
+        # 【临时 root】bootfix 同样写持久状态（package-restrictions.xml）→ 跳过
+        log "[BootFix] 临时 root：跳过持久化项（pm disable $BOOTFIX_PKG）"
+    elif is_off "bootfix_masterkey"; then
         # 键缺失 = 默认开；只有用户显式写成 false 才走到这里
         log "[BootFix] 开关 bootfix_masterkey=false（用户已在 WebUI 关闭）→ 不碰 $BOOTFIX_PKG"
-    elif pmx pm list packages --user 0 | grep -qxF "$BOOTFIX_PKG"; then
+    elif pmx pm list packages --user 0 | grep -qxF "package:$BOOTFIX_PKG"; then
         # 基线由 bootstrap_orig_states 的 _bootfix 条目认领为 enabled
         # （模块禁的一定要在卸载时还原）→ 此处不做归属判定，直接禁用。
         result=$(pmx_verbose pm disable-user --user 0 "$BOOTFIX_PKG")
@@ -405,6 +350,12 @@ kill_pkg_procs() {
 disable_pkg() {
     local pkg="$1"
     local keep_key="$2"
+    # 【临时 root】pm disable 是持久化写入（冷重启后模块不运行、无法自动回滚）→ 整段跳过，
+    # 包括 keep 白名单的 pm enable 拉回。恢复路径 enable_pkg 不禁用任何包，保持原行为。
+    if [ "$LATE_LOAD_ROOT" = "1" ]; then
+        log "  ⏭️ 临时 root：跳过持久化项（pm disable）: $pkg"
+        return 0
+    fi
     # 【v2.3.19-fix】归属判定：首次触碰先登记基线（模块安装前的真实状态）。
     # 基线非 enabled（用户自己已禁用 / 已卸载 / 本机无此包）→ 本模块不接管，
     # 既不 disable 也不在将来"恢复"它 —— 用户既存状态必须原样保留。
@@ -562,6 +513,7 @@ bootstrap_orig_states
 # 第一个字符连接参数。IFS=',' 时 su 收到的命令变成
 # "pm,disable-user,pkg" → 全部执行失败，包被误判"跳过"。
 # 改用 tr 展开，保持 IFS 为默认值，函数内 "$*" 正常空格连接。
+_sec_pkg_table() {
 echo "$PKG_TABLE" | while IFS='|' read -r key pkgs; do
     [ -z "$key" ] && continue
     if is_on "$key"; then
@@ -576,6 +528,8 @@ echo "$PKG_TABLE" | while IFS='|' read -r key pkgs; do
         done
     fi
 done
+}
+_sec_pkg_table
 
 # ================================================================
 # 特殊块 1-8（mount / 进程 / 系统属性，无法数据化，保留手写逻辑）
@@ -682,6 +636,7 @@ _mf_apply() {
 }
 _mf_apply
 
+_sec_logd() {
 if is_on "disable_logd"; then
     log "[Logd] 启用：杀进程..."
     stop logd 2>/dev/null
@@ -698,8 +653,11 @@ else
     start logd 2>/dev/null
     log "[Logd] 恢复完成：init.svc.logd=$(getprop init.svc.logd)"
 fi
+}
+_sec_logd
 
 # ===================== 2. OTA 阻断 =====================
+_sec_ota() {
 if is_on "block_ota"; then
     log "[OTA] 启用：杀进程 + 禁用包..."
     stop update_engine 2>/dev/null
@@ -734,6 +692,8 @@ else
     start update_engine 2>/dev/null
     log "[OTA] 恢复完成"
 fi
+}
+_sec_ota
 
 # ===================== 3. 开发者选项保持开启 =====================
 # 【参数写反修复】旧实现是 development_settings_enabled=0 + persist.dev.option.lock=1，
@@ -745,7 +705,11 @@ fi
 # 【修正后语义】开启 = 开机确保 development_settings_enabled=1（被系统/OTA 重置后自动拉回），
 #   并把历史版本可能留下的 lock=1 清成 0；关闭 = 只清 lock，不碰用户自己的选择。
 # 【警告】写的是 Settings.Global（数据库），不改系统分区，随时可还原。
-if is_on "lock_developer_options"; then
+_sec_devlock() {
+if [ "$LATE_LOAD_ROOT" = "1" ]; then
+    # 【临时 root】Settings.Global 与 persist 属性都是持久写入 → 跳过
+    log "[DevLock] 临时 root：跳过持久化项（development_settings_enabled / persist.dev.option.lock）"
+elif is_on "lock_developer_options"; then
     log "[DevLock] 启用：保持开发者选项开启..."
     settings put global development_settings_enabled 1 2>/dev/null
     setprop persist.dev.option.lock 0
@@ -755,6 +719,8 @@ else
     setprop persist.dev.option.lock 0
     log "[DevLock] 完成：dev_enabled=$(settings get global development_settings_enabled 2>/dev/null)（用户自行设置，本项不干预）"
 fi
+}
+_sec_devlock
 
 # ===================== 4. 广告与数据收集屏蔽 =====================
 # 【v2.3.20 审计】删掉 5 个 Settings.Global/Secure 键 + 5 个 persist 属性写入：
@@ -764,6 +730,7 @@ fi
 #   persist.ad.track / persist.sys.usage_stat_enable / persist.oppo.collect
 # 取证：全部 APK 的 dex（含 /my_*）、所有 lib64、所有 bin、所有 init rc —— 均 0 命中。
 # 真正生效的是下面 4 个包的 disable_pkg（统计/追踪宿主进程随之消失）。
+_sec_ads() {
 if is_on "block_ads_and_tracking"; then
     log "[Ads] 启用：禁用统计与追踪宿主..."
       disable_pkg "com.oplus.statistics.rom" "block_ads_and_tracking"
@@ -785,6 +752,8 @@ else
       enable_pkg "com.oplus.qualityprotect"
       log "[Ads] 恢复完成"
 fi
+}
+_sec_ads
 
 # ===================== 5. 进程查杀 =====================
 # 【v2.3.20 审计：本段不再写属性】
@@ -795,6 +764,7 @@ fi
 #   monitor / hotstart  → 实测全机零读取方，两边都不再写
 # 本段只负责杀进程。
 # 警告：pkill -9 -x 精确名匹配（不使用 -f），只杀名单内的 6 个进程名，不会误伤其它进程。
+_sec_procs() {
 if is_on "kill_redundant_processes"; then
     log "[Procs] 启用：查杀冗余进程..."
     KILL_LIST="smartscene preload sysmonitor hotstart daemondaemon oplusmemchecker"
@@ -805,6 +775,8 @@ if is_on "kill_redundant_processes"; then
 else
     log "[Procs] 关闭：不再杀进程（进程随下次开机自然恢复；本项不改任何属性）"
 fi
+}
+_sec_procs
 
 # ===================== 6. 预加载 =====================
 # 【v2.3.20 审计：9 个属性里只有 1 个有真实读取方】
@@ -818,7 +790,11 @@ fi
 #   （/system_ext/etc/init/init.oplus.debug.rc:818），写 0/1 都不触发 → 同样删除。
 # 唯一有效：persist.sys.preload（读取方 /system_ext/bin/iopgp）。
 # 【原则】开关关闭写回 1（出厂默认），不留任何"看起来像默认"的猜测值。
-if is_on "system_prop_toggles"; then
+_sec_preload() {
+if [ "$LATE_LOAD_ROOT" = "1" ]; then
+    # 【临时 root】persist.sys.preload 是持久属性 → 跳过
+    log "[SysProps] 临时 root：跳过持久化项（persist.sys.preload）"
+elif is_on "system_prop_toggles"; then
     log "[SysProps] 启用：关闭预加载..."
     setprop persist.sys.preload 0
     log "[SysProps] 完成：preload=$(getprop persist.sys.preload)"
@@ -827,6 +803,8 @@ else
     setprop persist.sys.preload 1
     log "[SysProps] 恢复完成：preload=$(getprop persist.sys.preload)"
 fi
+}
+_sec_preload
 
 # ===================== 7. 内存/IO 优化 =====================
 # 【v2.3.20 审计：删掉 2 个"关≠出厂"的参数】
@@ -855,6 +833,7 @@ fi
 #   · vfs_cache_pressure=50：文档"Decreasing ... causes the kernel to prefer to retain
 #     dentry and inode caches"，方向明确、不极端（0 才危险）。
 # 【原则】开关关闭必须回到出厂值，不能写一个"看起来像默认"的猜测值。
+_sec_memio() {
 if is_on "memory_io_optimization"; then
     log "[MemIO] 启用：写入优化参数..."
     echo 0 > /proc/sys/kernel/sched_schedstats 2>/dev/null
@@ -868,6 +847,8 @@ else
     echo 100 > /proc/sys/vm/vfs_cache_pressure 2>/dev/null
     log "[MemIO] 恢复完成：sched_schedstats=$(cat /proc/sys/kernel/sched_schedstats 2>/dev/null) vfs_cache_pressure=$(cat /proc/sys/vm/vfs_cache_pressure 2>/dev/null)（期望 1 / 100）"
 fi
+}
+_sec_memio
 
 # ===================== 8. 额外内核优化（v2.3.22 已移除该开关） =====================
 # 【为什么删】v2.3.21 实测证实本段唯一写入（THP enabled=never）是空转：
@@ -926,6 +907,7 @@ _thermal_apply() {
         esac
     done
 }
+_sec_thermal() {
 if is_on "disable_thermal_control"; then
     log "[Thermal] 去温控启用：快照 cooling → 白名单 zone 禁用 + 阀门清零..."
     SNAP="$WORK_DIR/thermal_cooling_snapshot.txt"
@@ -946,6 +928,8 @@ if is_on "disable_thermal_control"; then
 else
     log "[Thermal] 关闭：zone/阀门由开机默认值自然恢复；oiface 属性回写见 post-fs-data.sh"
 fi
+}
+_sec_thermal
 
 # ===================== 进程枚举：三路取证（v2.3.32） =====================
 # 【为什么不能只用 pidof，也不能只用 pkill/pgrep -x】2026-11-17 一加 Ace5（COS16）实测：
@@ -1016,6 +1000,7 @@ _dc_scan() {
 #        （默认 false，config 缺键即 false）才对其 pkill；属用户声明式豁免，非遗漏。
 #        kill_redundant_processes 六目标（smartscene preload sysmonitor hotstart daemondaemon
 #        oplusmemchecker）经查均不在 onservices.txt 表内，无需豁免。
+_sec_datacollection() {
 if is_on "disable_data_collection"; then
     log "[DataCollection] 杀残留进程 + 复核..."
     # 警告：目标仅限下列 6 个采集/转储进程，可还原（关闭开关重启即恢复）。
@@ -1053,6 +1038,8 @@ else
     start mediametrics 2>/dev/null
     log "[DataCollection] 恢复完成"
 fi
+}
+_sec_datacollection
 
 # ===================== 17. 主题 =====================
 # 【v2.3.20 审计：整段删除】
@@ -1071,6 +1058,7 @@ fi
 # 【v2.1.1】keep_key 传子项自身 key（如 disable_app_recover）而非总开关 key：
 # WebUI 子包"恢复"操作写入的是子项 key 的 _keep 字段（如 disable_app_recover_keep），
 # 若传 disable_settings_related 会导致服务端重启后读不到白名单，误禁用户保留的包。
+_sec_settings_related() {
 if is_on "disable_settings_related"; then
     log "[SettingsRelated] 禁用..."
     is_on "disable_app_recover" && disable_pkg "com.oplus.apprecover" "disable_app_recover"
@@ -1088,8 +1076,11 @@ else
     ! is_on "disable_device_link" && enable_pkg "com.heytap.accessory"
     ! is_on "disable_device_connect" && enable_pkg "com.oplus.linker"
 fi
+}
+_sec_settings_related
 
 # 屏幕服务（组内 2 个子项）
+_sec_screen_services() {
 if is_on "disable_screen_services"; then
     log "[ScreenServices] 禁用..."
     is_on "disable_speedview" && disable_pkg "com.coloros.ocs.opencapabilityservice" "disable_speedview"
@@ -1099,6 +1090,8 @@ else
     ! is_on "disable_speedview" && enable_pkg "com.coloros.ocs.opencapabilityservice"
     ! is_on "disable_quick_search" && enable_pkg "com.heytap.quicksearchbox"
 fi
+}
+_sec_screen_services
 
 # ===================== 挂载复核（开机后最终证据） =====================
 # 【B 自检】本脚本跑在 late_start（实测开机 +71~93 秒）。

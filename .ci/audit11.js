@@ -1,27 +1,12 @@
-const fs=require('fs');
-const D=require('path').join(require('os').tmpdir(),'audit11_dev')+require('path').sep;
-const SRC=require('path').resolve(__dirname,'..');
+const fs=require('fs'),path=require('path');
+const SRC=path.resolve(__dirname,'..');
+// 快照目录：AUDIT11_DIR 可覆盖；默认 os.tmpdir()/audit11_dev（与 grab_device_snapshot.sh 默认一致）
+const D=(process.env.AUDIT11_DIR || path.join(require('os').tmpdir(),'audit11_dev'))+path.sep;
 // 设备快照缺失时给出明确失败（不静默跳过 —— 静默跳过 = 假通过）
 for(const _f of ['config.json','state.json','disabled.txt','all.txt']){
   if(!fs.existsSync(D+_f)){
     console.log('  ❌ 缺设备快照: '+D+_f);
-    console.log('     生成方法（在有 su 的设备上）: su -c "cat /data/adb/coloros_optimize/config.json" > '+D+'config.json');
-    process.exit(1);
-  }
-}
-// 设备快照缺失时给出明确失败（不静默跳过 —— 静默跳过 = 假通过）
-for(const _f of ['config.json','state.json','disabled.txt','all.txt']){
-  if(!fs.existsSync(D+_f)){
-    console.log('  ❌ 缺设备快照: '+D+_f);
-    console.log('     生成方法（在有 su 的设备上）: su -c "cat /data/adb/coloros_optimize/config.json" > '+D+'config.json');
-    process.exit(1);
-  }
-}
-// 设备快照缺失时给出明确失败（不静默跳过 —— 静默跳过 = 假通过）
-for(const _f of ['config.json','state.json','disabled.txt','all.txt']){
-  if(!fs.existsSync(D+_f)){
-    console.log('  ❌ 缺设备快照: '+D+_f);
-    console.log('     生成方法（在有 su 的设备上）: su -c "cat /data/adb/coloros_optimize/config.json" > '+D+'config.json');
+    console.log('     生成方法（adb 或本机 su 任一可用）: sh '+SRC+'/.ci/grab_device_snapshot.sh');
     process.exit(1);
   }
 }
@@ -30,9 +15,11 @@ let raw=fs.readFileSync(D+'state.json','utf8');
 const st=raw.trim()?JSON.parse(raw):{};
 const disabled=new Set(fs.readFileSync(D+'disabled.txt','utf8').split('\n').filter(Boolean));
 const all=new Set(fs.readFileSync(D+'all.txt','utf8').split('\n').filter(Boolean));
-const h=fs.readFileSync(SRC+'/webroot/index.html','utf8');
-const s0=h.indexOf('var FEATURES = ['),e0=h.indexOf('\n];',s0);
-const F=eval('('+h.slice(s0,e0+3).replace(/^var FEATURES = /,'').replace(/;\s*$/,'')+')');
+// v2.3.39：FEATURES 已拆到 webroot/assets/features.js（原在 index.html 内）
+const feat=fs.readFileSync(SRC+'/webroot/assets/features.js','utf8');
+const s0=feat.indexOf('var FEATURES = ['),e0=feat.indexOf('\n];',s0);
+if(s0<0||e0<0){console.log('  ❌ features.js 中找不到 var FEATURES = [...]（解析锚点失效）');process.exit(1);}
+const F=eval('('+feat.slice(s0,e0+3).replace(/^var FEATURES = /,'').replace(/;\s*$/,'')+')');
 let P=0,Fa=[];const ok=m=>{P++;console.log('  ✅ '+m)};const no=m=>{Fa.push(m);console.log('  ❌ '+m)};
 
 console.log('═══ 1. 意图(config+keep) vs 真机 pm —— 逐包 1:1 ═══');

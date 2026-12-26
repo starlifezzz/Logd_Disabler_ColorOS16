@@ -5,25 +5,75 @@
 # ================================================================
 
 MODDIR=${0%/*}
-PROP_PREFIX="persist.sys.coloros16_optimize_gui."   # 旧版遗留属性前缀，仅用于 v1.x→v2.0 配置迁移读取
-WORK_DIR="/data/adb/logd_disabler"
-LOG_FILE="$WORK_DIR/post-fs-data.log"
 
+# 公共库：CONFIG / WORK_DIR / PROP_PREFIX（含旧版遗留属性前缀，仅用于 v1.x→v2.0 配置迁移读取）+
+#   log / is_on / is_late_load_root / detect_late_load_root（单一来源）
+# 【C 改造】时间戳改用开机秒数：本阶段系统时钟尚未同步，date 返回接近 epoch 的值
+#   （实测日志首行 = 1971-05-28 05:00:16），导致 1971/2026 乱序混排，
+#   按时间排序定位故障会得出错误结论。/proc/uptime 单调递增，永远可靠。
+#   故本脚本设 LOG_TS_MODE=uptime（lib/common.sh 的 log 据此切换格式）。
+. "$MODDIR/lib/common.sh"
+
+LOG_FILE="$WORK_DIR/post-fs-data.log"
+LOG_TS_MODE="uptime"
 mkdir -p "$WORK_DIR"
 
-# 【C 改造】时间戳改用开机秒数：
-#   本阶段系统时钟尚未同步，date 返回接近 epoch 的值（实测日志首行
-#   = 1971-05-28 05:00:16），导致日志里 1971/2026 乱序混排，
-#   按时间排序定位故障会得出错误结论。/proc/uptime 单调递增，永远可靠。
-# 【C 改造】每次开机清空重写：本文件历史价值低，清空避免无限累积。
-ts() {
-    printf '[+%05ss]' "$(cut -d. -f1 /proc/uptime 2>/dev/null || echo 0)"
-}
-log() {
-    echo "$(ts) $1" >> "$LOG_FILE"
-}
+# ===================== 软重启重放保护（v2.3.38 · 2026-12-26 事故修复） =====================
+# 【背景】KernelSU 管理器的「软重启」（上游 userspace/ksud/src/soft_reboot.rs）不重启内核：
+#   stop → 在【运行中的系统】上重跑每个模块的 post-fs-data.sh（on_post_fs_data）→ start。
+#   2026-12-26 实测事故：当时 / 是 shared:1、挂载表 115 条 shared 挂载，本脚本无条件再跑
+#   13+ 次 mount -o bind/tmpfs → busybox mount 卡在 attach_recursive_mnt 50~84s（两次 RCU
+#   stall）→ init/property 服务阻塞 → system_server 被 watchdog 连续杀死、整机失联；
+#   bootloop 计数还被重放推高到 4 → 模块自写 disable 把自己停了。
+# 【判据】/proc/sys/kernel/random/boot_id 由内核在真开机时生成，软重启不动内核 → 值不变。
+#   与上次记录相等 = 软重启重放（或同一 boot 内的二次调用）→ 直接退出：
+#     · 不做任何 mount（stop/start 不会清掉已有挂载层，跳过不损失功能）；
+#     · 不增 bootloop 计数（否则正常软重启也会被误判成 bootloop）；
+#     · 不清空 LOG_FILE（保留冷启动那一轮的现场日志，软重启证据可查）。
+# 【诚实边界】"软重启后 boot_id 不变"由内核机制推断，尚未在真机软重启实测（v2.3.38 待测）；
+#   boot_id 读不到（proc 异常）时退回原行为照常执行，不 fail-close。
+BOOT_ID_FILE="$WORK_DIR/.last_boot_id"
+CUR_BOOT_ID=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null | tr -d '[:space:]')
+if [ -n "$CUR_BOOT_ID" ] && [ -f "$BOOT_ID_FILE" ] && [ "$(cat "$BOOT_ID_FILE" 2>/dev/null)" = "$CUR_BOOT_ID" ]; then
+    log "[SoftReboot] ⏭️ boot_id 未变（$CUR_BOOT_ID）= 软重启重放/同 boot 二次调用，跳过挂载与 bootloop 计数"
+    exit 0
+fi
+
+# ===================== 并发保护（同一 boot 只允许一个实例做挂载） =====================
+# 软重启被连点时会同时跑起多个实例（2026-12-26 实测同秒出现计数 3 与 4 两份日志）→
+# 并发 mount 会相互叠加挂载传播。用原子 mkdir 当锁；锁内 boot_id 与当前不同 = 上次开机
+# 实例被强杀留下的过期锁（ksud 共享 deadline 超时会杀脚本），直接清掉复用。
+LOCK_DIR="$WORK_DIR/.post-fs-data.lock"
+if ! mkdir "$LOCK_DIR" 2>/dev/null; then
+    _lk_id=$(cat "$LOCK_DIR/boot_id" 2>/dev/null | tr -d '[:space:]')
+    if [ -n "$CUR_BOOT_ID" ] && [ "$_lk_id" = "$CUR_BOOT_ID" ]; then
+        log "[Lock] ⏭️ 同一 boot 已有 post-fs-data.sh 实例在运行，跳过"
+        exit 0
+    fi
+    rm -rf "$LOCK_DIR" 2>/dev/null
+    if ! mkdir "$LOCK_DIR" 2>/dev/null; then
+        log "[Lock] ⚠️ 无法获取锁目录，跳过本次执行"
+        exit 0
+    fi
+fi
+printf '%s\n' "$CUR_BOOT_ID" > "$LOCK_DIR/boot_id" 2>/dev/null
+# 退出（含 exit 0 与异常结束）都要释放锁；用信号 0 而非 EXIT，兼容 mksh/dash/bash
+trap 'rm -rf "$LOCK_DIR" 2>/dev/null' 0
+
 : > "$LOG_FILE"
 log "========== post-fs-data.sh 开始执行 =========="
+if [ -n "$CUR_BOOT_ID" ]; then
+    printf '%s\n' "$CUR_BOOT_ID" > "$BOOT_ID_FILE" 2>/dev/null
+fi
+
+# ===================== 临时 root（late-load）判定 =====================
+# 判定函数统一在 lib/common.sh（同 service.sh；late-load 真机未实测）。
+# 临时 root 冷重启后模块不运行 → persist 属性等持久写入无法自动回滚，必须跳过；
+# bind / tmpfs 等瞬态覆盖重启自然失效，保留。
+detect_late_load_root
+if [ "$LATE_LOAD_ROOT" = "1" ]; then
+    log "[环境] 检测到临时 root（late-load）：跳过持久化项（oiface 属性），保留 bind / tmpfs 等瞬态覆盖"
+fi
 
 # ===================== Bootloop 保护 =====================
 # 原理：每次开机 post-fs-data.sh 执行时计数器+1；
@@ -32,6 +82,17 @@ log "========== post-fs-data.sh 开始执行 =========="
 BOOT_COUNT_FILE="/data/adb/coloros_optimize_boot_count"
 BOOTLOOP_FLAG="/data/adb/coloros_optimize_bootloop_flag"
 CURRENT_COUNT=$(cat "$BOOT_COUNT_FILE" 2>/dev/null || echo 0)
+# 【v2.3.39 修复「重新启用后又被自动禁用」】bootloop_flag 只在计数≥3 自动禁用时生成；
+#   模块一旦被自动禁用，KSU 不再执行本脚本 → 没人清计数与 flag。用户从管理器把开关拨回
+#   （删掉 disable）再开机时，计数仍 ≥3 → 立刻又被 touch disable 停掉，表现就是
+#   "模块无法开启"。脚本能跑到这里 ⇒ disable 不存在 ⇒ 用户已手动重新启用 →
+#   视为人工放行：计数清零、清 flag，本轮从 1 重新计。
+#   （2026-12-26 实测：计卡在 4 / flag=4，重装+重启仍被自己禁用。）
+if [ -f "$BOOTLOOP_FLAG" ]; then
+    log "[Bootloop] 检测到上次自动禁用留下的标记（用户已手动重新启用）→ 计数清零重来"
+    CURRENT_COUNT=0
+    rm -f "$BOOTLOOP_FLAG" 2>/dev/null
+fi
 CURRENT_COUNT=$((CURRENT_COUNT + 1))
 echo "$CURRENT_COUNT" > "$BOOT_COUNT_FILE"
 log "[Bootloop] 开机计数: $CURRENT_COUNT"
@@ -67,7 +128,10 @@ if [ "$CURRENT_COUNT" -ge 3 ]; then
     umount /data/vendor/wifi/buffered_wlan_logs 2>/dev/null
     umount /data/vendor/wifi/cnss_diag.conf 2>/dev/null
     umount /data/misc/bluetooth/logs 2>/dev/null
-    log "[Bootloop] 已创建 disable 文件，下次重启模块将被禁用"
+    log "[Bootloop] 已创建 disable 文件，下次重启模块将被禁用；本轮不再继续挂载（退出）"
+    # 【v2.3.38】必须退出：原先继续往下会重新 mount 一遍，2026-12-26 事故里同秒两个实例
+    #   一边 umount 一边 remount，把挂载传播卡死与计数误判叠在一起。已禁用模块不该再挂载。
+    exit 0
 fi
 
 # 创建 dummy 文件（用于 mount bind 覆盖二进制）
@@ -99,18 +163,7 @@ else
 fi
 
 # ===================== Logd 禁用 =====================
-# 【v2.0】配置读取：优先 config.json，旧属性作为升级迁移 fallback
-is_on() {
-    local key="$1"
-    local CONFIG_FILE="/data/adb/coloros_optimize/config.json"
-    if [ -f "$CONFIG_FILE" ]; then
-        grep -qE "\"${key}\"[[:space:]]*:[[:space:]]*true" "$CONFIG_FILE" 2>/dev/null && return 0
-        return 1
-    fi
-    [ "$(getprop ${PROP_PREFIX}${key})" = "true" ] && return 0
-    return 1
-}
-
+# 【v2.0】配置读取 is_on 统一在 lib/common.sh：优先 config.json，缺文件时旧属性作为升级迁移 fallback
 if is_on "disable_logd"; then
     log "[Logd] 开始 mount 覆盖..."
     for bin in logd logcat logpersist.start logpersist.stop logtagd; do
@@ -458,7 +511,10 @@ fi
 # 【警告】高风险：属去温控组合的一环，单独关闭本开关不足以恢复整机温控（zone 层见 service.sh 8c）。
 # 【回滚】关闭本项 → 按 oiface_orig.txt 保存的原值写回；卸载 → uninstall.sh 4b 同款回写。
 OIFACE_ORIG="$WORK_DIR/oiface_orig.txt"
-if is_on "disable_thermal_control"; then
+if [ "$LATE_LOAD_ROOT" = "1" ]; then
+    # 【临时 root】persist.sys.oiface.enable 是持久属性 → 跳过（不写原值记录，避免污染回滚）
+    log "[Thermal] 临时 root：跳过持久化项（persist.sys.oiface.enable）"
+elif is_on "disable_thermal_control"; then
     if [ ! -s "$OIFACE_ORIG" ]; then
         _ov=$(getprop persist.sys.oiface.enable 2>/dev/null)
         [ -n "$_ov" ] || _ov=2

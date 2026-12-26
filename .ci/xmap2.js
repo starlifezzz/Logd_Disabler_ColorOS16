@@ -1,7 +1,7 @@
 const fs=require('fs');
 const SRC=require('path').resolve(__dirname,'..');
 const sh=fs.readFileSync(SRC+'/service.sh','utf8');
-const h =fs.readFileSync(SRC+'/webroot/index.html','utf8');
+const h =fs.readFileSync(SRC+'/webroot/assets/features.js','utf8');   // v2.3.39 FEATURES 拆出 index.html
 let P=0,Fa=[]; const ok=m=>{P++;console.log('  ✅ '+m)}; const no=m=>{Fa.push(m);console.log('  ❌ '+m)};
 
 // ---- 服务端真实执行映射：PKG_TABLE 展开 + 所有字面 disable_pkg 调用 ----

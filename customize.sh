@@ -88,4 +88,18 @@ if [ ! -f "$CONFIG_DIR/config.json" ]; then
     ui_print "  （config.json 将在首次开机由 service.sh 自动生成）"
 fi
 
+# ============================================================
+# 【v2.3.38】记录当前内核 boot_id（软重启重放保护，见 post-fs-data.sh 顶部注释）
+# 安装发生在系统启动之后 → 本轮 post-fs-data 已经过了；若用户装完不冷重启直接点
+# KernelSU「软重启」，post-fs-data.sh 会因 boot_id 相同而跳过重放挂载（防挂载风暴）。
+# 冷重启后 boot_id 改变 → 照常执行。读不到 boot_id 则不写，退回原行为。
+# ============================================================
+WORK_DIR="/data/adb/logd_disabler"
+mkdir -p "$WORK_DIR" 2>/dev/null
+_bi=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null | tr -d '[:space:]')
+if [ -n "$_bi" ]; then
+    printf '%s\n' "$_bi" > "$WORK_DIR/.last_boot_id" 2>/dev/null
+    ui_print "- 已记录当前 boot_id（软重启重放保护）"
+fi
+
 ui_print "✅ 安装完成！重启后请在 KernelSU 管理器中打开 WebUI 进行配置。"

@@ -3,10 +3,11 @@ const SRC=require('path').resolve(__dirname,'..');
 const shAll=fs.readFileSync(SRC+'/service.sh','utf8')+'\n'+fs.readFileSync(SRC+'/post-fs-data.sh','utf8')+'\n'+fs.readFileSync(SRC+'/cloud_hosts.sh','utf8');
 const sh=shAll;
 const h =fs.readFileSync(SRC+'/webroot/index.html','utf8');
+const feat=fs.readFileSync(SRC+'/webroot/assets/features.js','utf8');   // v2.3.39 FEATURES 拆出 index.html
 let P=0,Fa=[];const ok=m=>{P++;console.log('  ✅ '+m)};const no=m=>{Fa.push(m);console.log('  ❌ '+m)};
 
-const s0=h.indexOf('var FEATURES = ['),e0=h.indexOf('\n];',s0);
-const F=eval('('+h.slice(s0,e0+3).replace(/^var FEATURES = /,'').replace(/;\s*$/,'')+')');
+const s0=feat.indexOf('var FEATURES = ['),e0=feat.indexOf('\n];',s0);
+const F=eval('('+feat.slice(s0,e0+3).replace(/^var FEATURES = /,'').replace(/;\s*$/,'')+')');
 const W=[];F.forEach(g=>(g.items||[]).forEach(i=>W.push(i)));
 const SUB=[...new Set(W.filter(i=>i.subGroupKey).map(i=>i.subGroupKey))];
 
@@ -30,9 +31,11 @@ const inS=[...new Set([...ss.matchAll(ACT_RE)].map(m=>m[1]))];
 const inP=[...new Set([...pf.matchAll(/is_on\s+"?([A-Za-z0-9_]+)"?/g)].map(m=>m[1]))];
 ok('service.sh 分支: '+inS.length+' 个  →  '+inS.join(', '));
 ok('post-fs-data.sh 分支: '+inP.length+' 个  →  '+inP.join(', '));
-const pcfg=(pf.match(/local CONFIG_FILE="([^"]+)"/)||[])[1];
-const scfg=(ss.match(/^CONFIG="([^"]+)"/m)||[])[1];
-pcfg===scfg?ok('两个脚本读同一份 config.json: '+pcfg):no(`config 路径不一致: ${scfg} vs ${pcfg}`);
+// v2.3.39：CONFIG 统一在 lib/common.sh（: "${CONFIG:=...}"），两脚本都 source 它
+const common=fs.readFileSync(SRC+'/lib/common.sh','utf8');
+const ccfg=(common.match(/CONFIG:=([^}\s]+)/)||[])[1];
+const bothSrc=pf.includes('. "$MODDIR/lib/common.sh"')&&ss.includes('. "$MODDIR/lib/common.sh"');
+ccfg&&bothSrc?ok('两个脚本读同一份 config.json（lib/common.sh 单一来源）: '+ccfg):no(`config 路径不一致或未 source lib/common.sh: common=${ccfg} src=${bothSrc}`);
 
 console.log('═══ F2. 反向：服务端动作键 WebUI 必须有 ═══');
 const fkeys=new Set(W.map(i=>i.key)); SUB.forEach(k=>fkeys.add(k));
@@ -51,7 +54,8 @@ W.filter(i=>i.pkgs&&i.pkgs.length).forEach(i=>{
 });
 if(!bad)ok(`23 个包类功能的 verifyCmd 均覆盖其全部 pkgs`);
 const single=W.filter(i=>i.pkgs&&i.pkgs.length===1)[0];
-/parsePkgStates/.test(h)?ok('parsePkgStates 存在并被 checkItem 调用'):no('缺 parsePkgStates');
+(/parsePkgStates/.test(h)&&fs.existsSync(SRC+'/webroot/assets/app-core.js')&&/coreParsePkgStates/.test(fs.readFileSync(SRC+'/webroot/assets/app-core.js','utf8')))
+  ?ok('parsePkgStates 存在（包装）且 app-core.js 有 coreParsePkgStates 实现'):no('缺 parsePkgStates / coreParsePkgStates');
 
 console.log('═══ F4. 非包类功能（无法实测）→ 显示=意图，需确认服务端确有分支 ═══');
 const nonpkg=W.filter(i=>!i.pkgs||!i.pkgs.length);
@@ -85,7 +89,7 @@ sh.includes('is_on "block_ads_and_tracking"')
 console.log('═══ F7. 默认启用项（is_off 语义）专检 ═══');
 const dOn=W.filter(i=>i.defaultOn).map(i=>i.key);
 dOn.length?ok('WebUI defaultOn 项: '+dOn.join(', ')):no('WebUI 无任何 defaultOn 项（与 service.sh DEFAULT_ON_KEYS 应对齐）');
-const dok=((sh.match(/^DEFAULT_ON_KEYS="([^"]*)"/m)||[])[1]||'').trim();
+const dok=((common.match(/^DEFAULT_ON_KEYS="([^"]*)"/m)||[])[1]||'').trim();
 dOn.join(' ')===dok
   ?ok('WebUI defaultOn ↔ service.sh DEFAULT_ON_KEYS 一致 ['+dok+']')
   :no(`默认开启项不一致: WebUI[${dOn.join(',')}] vs 服务端[${dok}]`);

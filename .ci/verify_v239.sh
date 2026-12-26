@@ -20,17 +20,24 @@ CSS_COMP="$AST/app.components.css"
 CSS_PAGES="$AST/app.pages.css"
 CSS_THEME="$AST/app.theme.crt.css"
 CSS_ALL="$CSS_TOK $CSS_BASE $CSS_COMP $CSS_PAGES $CSS_THEME"
+# 公共库 / 拆分后的 WebUI 数据与纯函数文件（v2.3.39 架构整理）
+COMMON="$SRC/lib/common.sh"          # log / is_on / is_off / get_keep / late-load / pmx / 开关键表
+FEAT="$AST/features.js"              # FEATURES 数据表（原 index.html 内）
+CORE="$AST/app-core.js"              # WebUI 纯函数（原 index.html methods 内）
 
 echo "═══ A. 语法 ═══"
-for f in service.sh uninstall.sh post-fs-data.sh customize.sh boot-completed.sh; do
+for f in service.sh uninstall.sh post-fs-data.sh customize.sh boot-completed.sh lib/common.sh; do
   if sh -n "$SRC/$f" 2>/dev/null; then ok "sh -n $f"; else no "sh -n $f"; fi
 done
 python3 -c "
 import re,subprocess
 s=open('$SRC/webroot/index.html',encoding='utf-8').read()
-open('$T/i.js','w',encoding='utf-8').write('\n'.join(re.findall(r'<script>(.*?)</script>',s,re.S)))
+js='\n'.join(re.findall(r'<script>(.*?)</script>',s,re.S))
+for extra in ('$FEAT', '$CORE'):
+    js += '\n' + open(extra,encoding='utf-8').read()
+open('$T/i.js','w',encoding='utf-8').write(js)
 raise SystemExit(0 if subprocess.run(['node','--check','$T/i.js'],capture_output=True).returncode==0 else 1)" \
-  && ok "node --check index.html" || no "node --check index.html"
+  && ok "node --check index.html + features.js + app-core.js" || no "node --check index.html"
 
 echo "═══ B. enable_mglru / lru_gen 移除审计 ═══"
 chk "service.sh 不再读开关 is_on enable_mglru" "! grep -q 'is_on \"enable_mglru\"' $SRC/service.sh"
@@ -45,26 +52,28 @@ grep -n 'echo 0x' $SRC/service.sh $SRC/post-fs-data.sh $SRC/customize.sh $SRC/bo
   && no "开机脚本仍在写 lru_gen" || ok "开机脚本完全不写 lru_gen（仅 uninstall 兜底 0x0003）"
 
 echo "═══ C. 开关数量与同步 ═══"
-AK=$(grep -m1 'ALL_KEYS="' $SRC/service.sh | sed 's/.*ALL_KEYS="//;s/".*//')
+AK=$(grep -m1 'ALL_KEYS="' $COMMON | sed 's/.*ALL_KEYS="//;s/".*//')
 N=$(echo $AK | wc -w)
 [ "$N" = "38" ] && ok "ALL_KEYS 数量 = 38" || no "ALL_KEYS = $N (期望 38)"
-AK2=$(grep -m1 -A0 'ALL_KEYS="' $SRC/service.sh | head -1)
-C1=$(grep -c 'ALL_KEYS="' $SRC/service.sh); [ "$C1" = "2" ] && ok "ALL_KEYS 出现 2 处" || no "ALL_KEYS 出现 $C1 处"
-grep -m1 'ALL_KEYS="' $SRC/service.sh | grep -q enable_mglru && no "ALL_KEYS 仍含 enable_mglru" || ok "ALL_KEYS 已无 enable_mglru"
-# 【不再按行号取】原写法 sed -n '101p' 一旦 service.sh 增删行就指向别的行 → 假绿。改为统计两处赋值串
-[ "$(grep -c 'ALL_KEYS=".*enable_mglru' $SRC/service.sh)" = "0" ] && ok "ALL_KEYS 两处均无 enable_mglru" || no "ALL_KEYS#2 仍含 enable_mglru"
+# 【v2.3.39】ALL_KEYS / KEEP_KEYS 抽到 lib/common.sh 单一来源；service.sh 内不得再有副本
+C1=$(grep -c 'ALL_KEYS="' $COMMON); C0=$(grep -c 'ALL_KEYS="' $SRC/service.sh)
+[ "$C1" = "1" ] && [ "$C0" = "0" ] && ok "ALL_KEYS 只有 1 处定义（lib/common.sh），service.sh 无副本" \
+  || no "ALL_KEYS 定义处：common=$C1 service=$C0（期望 1 / 0）"
+grep -m1 'ALL_KEYS="' $COMMON | grep -q enable_mglru && no "ALL_KEYS 仍含 enable_mglru" || ok "ALL_KEYS 已无 enable_mglru"
+# 【不再按行号取】原写法 sed -n '101p' 一旦 service.sh 增删行就指向别的行 → 假绿。
+[ "$(cat $COMMON $SRC/service.sh | grep -c 'ALL_KEYS=".*enable_mglru')" = "0" ] && ok "ALL_KEYS 各处均无 enable_mglru" || no "ALL_KEYS#2 仍含 enable_mglru"
 
 echo "═══ D. FEATURES ↔ ALL_KEYS 一一对应 ═══"
 python3 - "$SRC" "$T" <<'PY'
 import re,sys,os
 src,tmp=sys.argv[1],sys.argv[2]
-s=open(f'{src}/webroot/index.html',encoding='utf-8').read()
+s=open(f'{src}/webroot/assets/features.js',encoding='utf-8').read()
 i=s.find('var FEATURES'); j=s.find('\n];',i)
 blk=s[i:j]
 feats=re.findall(r"key: '([a-z_0-9]+)'",blk)+re.findall(r"subGroupKey: ['\"]([a-z_0-9]+)['\"]",blk)
 feats=list(dict.fromkeys(feats))
-svc=open(f'{src}/service.sh',encoding='utf-8').read()
-ak=re.search(r'ALL_KEYS="([^"]+)"',svc).group(1).split()
+svc=open(f'{src}/lib/common.sh',encoding='utf-8').read()
+ak=re.search(r'^ALL_KEYS="([^"]+)"',svc,re.M).group(1).split()
 extra=[k for k in feats if k not in ak]
 missing=[k for k in ak if k not in feats]
 open(f'{tmp}/feat.txt','w').write("%d\n%s\n%s\n" % (len(feats), ','.join(extra), ','.join(missing)))
@@ -104,11 +113,11 @@ grep -q 'mediametrics 检查' $SRC/service.sh && ok "service.sh 含 mediametrics
 grep -q '期望 running' $SRC/service.sh \
   && no "service.sh 仍写死 mediametrics 期望 running（COS17 init.svc 为空 → 假红）" \
   || ok "已去掉 mediametrics 期望 running（改判据 = 未被 bind）"
-grep -q "checkCmd: 'pgrep -x logd" $SRC/webroot/index.html \
+grep -q "checkCmd: 'pgrep -x logd" $FEAT \
   && no "disable_logd 的 checkCmd 仍用 pgrep（进程名改写即失明）" \
   || ok "disable_logd checkCmd 已改按 dummy 尺寸判定"
 grep -q 'mediametrics 必须正常' $SRC/post-fs-data.sh && ok "post-fs-data 增加 mediametrics 正常复核" || no "缺 mediametrics 正常复核"
-grep -q 'mediametrics 必须' $SRC/webroot/index.html && ok "WebUI verifyCmd 含 mediametrics 回归项" || no "WebUI 缺 mediametrics 回归项"
+grep -q 'mediametrics 必须' $FEAT && ok "WebUI verifyCmd 含 mediametrics 回归项" || no "WebUI 缺 mediametrics 回归项"
 PKGS="com.heytap.htms com.heytap.mcs com.heytap.mydevices com.oplus.pantanal.ums com.oppo.ctautoregist com.oplus.thirdkit"
 T9=$(grep -c 'disable_telemetry_cloud|' $SRC/service.sh)
 [ "$T9" = "1" ] && ok "PKG_TABLE 含 disable_telemetry_cloud" || no "PKG_TABLE 缺失"
@@ -121,11 +130,11 @@ for p in com.coloros.note com.coloros.alarmclock com.oplus.blur com.oplus.gestur
 done
 
 echo "═══ F. checkCmd P1-B 修复 ═══"
-NOLD=$(grep -c "checkCmd: 'pm list packages --user 0 2>/dev/null" $SRC/webroot/index.html)
+NOLD=$(grep -c "checkCmd: 'pm list packages --user 0 2>/dev/null" $FEAT)
 [ "$NOLD" = "0" ] && ok "旧写法残留 = 0" || no "旧写法残留 = $NOLD"
-NNEW=$(grep -c "checkCmd: 'pm list packages -d --user 0 2>/dev/null | grep -qF \"package:" $SRC/webroot/index.html)
+NNEW=$(grep -c "checkCmd: 'pm list packages -d --user 0 2>/dev/null | grep -qF \"package:" $FEAT)
 [ "$NNEW" = "22" ] && ok "新写法 = 22" || no "新写法 = $NNEW (期望 22)"
-NJS=$(grep -c "pm list packages -d --user 0 2>/dev/null | grep -qF \"package:\\\$p\"" $SRC/webroot/index.html)
+NJS=$(grep -c "pm list packages -d --user 0 2>/dev/null | grep -qF \"package:\\\$p\"" $FEAT)
 [ "$NJS" -ge 1 ] && ok "动态生成器仍用 -d (=$NJS)" || no "动态生成器丢失"
 
 echo "═══ F2. 遥测子项「检测中」修复（v2.3.14）═══"
@@ -239,7 +248,8 @@ echo "═══ F6. 二级开关 → 一级实时联动（v2.3.15 实测 bug 回
 # 实测：打开「屏幕」一级 → 关「全局搜索」二级 → 一级仍显示开；直到关「速览」的三级才掉。
 # 病因：onPkgSwitch(三级) 会调 syncSubGroupSwitch，onSwitchChange(二级) 从不调。
 # 窗口 60→75：onSwitchChange 于 v2.3.19 增加去温控二次确认门（+15 行），窗口须覆盖函数全体现有体
-ON2=$(sed -n "$(grep -n 'onSwitchChange: function' $SRC/webroot/index.html|head -1|cut -d: -f1),+75p" $SRC/webroot/index.html)
+# 窗口 75→100：临时 root（late-load）二次确认门再 +16 行，须继续覆盖到合成一级回滚分支
+ON2=$(sed -n "$(grep -n 'onSwitchChange: function' $SRC/webroot/index.html|head -1|cut -d: -f1),+100p" $SRC/webroot/index.html)
 echo "$ON2" | grep -q 'this\.syncSubGroupSwitch(item\.key);' && ok "onSwitchChange 会重算一级" || no "onSwitchChange 没调 syncSubGroupSwitch（旧 bug）"
 echo "$ON2" | grep -q 'if (item\.synthetic && item\.subItems)' && ok "一级回滚会连带回滚其下二级（规格1）" || no "缺合成一级回滚联级"
 echo "$ON2" | grep -q '属性写入失败：回滚所有 UI 状态' && ok "保留属性写入失败回滚分支" || no "误删回滚分支"
@@ -248,7 +258,7 @@ echo "$ON2" | grep -q 'delete self\.config\[item\.key + ._keep.\];' && ok "二�
 # 结构性确认：合成一级的 key 来自"组内第一个 item 的 subGroupKey"(1776 行)
 # → 任何带 subGroup 的 item 都必须有 subGroupKey，否则一旦它排到首位，一级 key 会变空串
 node -e "
-const fs=require('fs');const h=fs.readFileSync('$SRC/webroot/index.html','utf8');
+const fs=require('fs');const h=fs.readFileSync('$FEAT','utf8');
 const s=h.indexOf('var FEATURES = ['),e=h.indexOf('\\n];',s);
 const F=eval('('+h.slice(s,e+3).replace(/^var FEATURES = /,'').replace(/;\\s*$/,'')+')');
 let g=0,m=0,scr=0,sp=0,union=new Set();
@@ -264,8 +274,8 @@ node "$CI/xmap3.js" >/dev/null 2>&1 && ok "36 键双向覆盖 / verifyCmd 可解
 # 不变量：KEEP_KEYS 必须等于「所有 ≥2 包的功能」+「block_ota/block_ads 特殊块」
 node -e "
 const fs=require('fs');
-const sh=fs.readFileSync('$SRC/service.sh','utf8');
-const h=fs.readFileSync('$SRC/webroot/index.html','utf8');
+const sh=fs.readFileSync('$COMMON','utf8');
+const h=fs.readFileSync('$FEAT','utf8');
 const KEEP=new Set(((sh.match(/KEEP_KEYS=\"([^\"]+)\"/)||[])[1]||'').split(/\s+/).filter(Boolean).map(k=>k.replace(/_keep$/,'')));
 const s=h.indexOf('var FEATURES = ['),e=h.indexOf('\n];',s);
 const F=eval('('+h.slice(s,e+3).replace(/^var FEATURES = /,'').replace(/;\s*$/,'')+')');
@@ -313,7 +323,7 @@ grep -q 'subHint(sub)' $IDX && ok "一级分组也改用 subHint" || no "一级�
 grep -q 'v-else-if="!pkgStateDisabled(item.key, p)" class="opt-hint">未优化' $IDX && ok "三级（逐包行）仍保留「未优化」提示" || no "三级未优化提示被误删"
 # ---- 需求4：全局搜索加入 屏幕服务 ----
 node -e "
-const fs=require('fs');const h=fs.readFileSync('$IDX','utf8');
+const fs=require('fs');const h=fs.readFileSync('$FEAT','utf8');
 const s=h.indexOf('var FEATURES = ['),e=h.indexOf('\n];',s);
 const F=eval('('+h.slice(s,e+3).replace(/^var FEATURES = /,'').replace(/;\s*$/,'')+')');
 let it=null,grp=null;
@@ -392,7 +402,7 @@ const line=h.split("\n").filter(l=>l.indexOf("deps:")>=0&&l.indexOf("mydevices")
 const chain=line?(line.match(/[\w.\/-]{40,}/)||[]):[];
 const css=(h.match(/\.agg-dep-warn>span\{[^}]*\}/)||[""])[0];
 const fixed=/min-width:0/.test(css)&&/overflow-wrap:anywhere/.test(css);
-process.exit((chain.length&&chain[0].length>=40&&fixed)?0:1);' "$IDX4" $CSS_ALL \
+process.exit((chain.length&&chain[0].length>=40&&fixed)?0:1);' "$IDX4" "$FEAT" $CSS_ALL \
   && ok "【#3】deps 含 ≥40 字符连写 token，且 CSS 具备收缩+断词能力" || no "【#3】溢出根因或修复任一缺失"
 
 # ---- #4a 【v2.3.34 改写】只提示有新版本，不提供下载跳转 ----
@@ -452,7 +462,9 @@ process.exit(0);' "$IDX4" \
 #   语义：① 每次导出写新文件（不覆盖旧备份）；② 导入先 ls 目录再对筛出文件做多文件 stat；
 #         ③ 路径白名单正则在「列表解析」与「执行前校验」两处都必须在（防注入/越界）。
 node -e '
-const h=require("fs").readFileSync(process.argv[1],"utf8");
+// v2.3.39：parseImportList 纯函数体已拆到 assets/app-core.js（路径白名单正则在那里），
+// 一并读入拼接后再断言
+const h=[process.argv[1],process.argv[2]].map(f=>require("fs").readFileSync(f,"utf8")).join("\n");
 const tsExport=/\$D\/coloros_optimize_config_\$\(date \+%Y%m%d-%H%M%S\)\.json/.test(h);
 const lsDir=/ls -1 \/storage\/emulated\/0\/Download/.test(h);
 const statMulti=/stat -c .%Y\|%s\|%n./.test(h);
@@ -467,7 +479,7 @@ if(!tsExport||!lsDir||!statMulti||oldFixed||!parser||guardN!==2||!inlineList||!n
   process.stderr.write("ts="+tsExport+" ls="+lsDir+" stat="+statMulti+" oldFixed="+oldFixed+" parser="+parser+" guardN="+guardN+" inline="+inlineList+" noDialog="+noDialog+" btn="+refreshBtn+"\n");
   process.exit(1);
 }
-process.exit(0);' "$IDX4" \
+process.exit(0);' "$IDX4" "$CORE" \
   && ok "【#4c】导出带时间戳 + 备份列表一级展示（ls+stat，无弹窗）+ 路径白名单两处校验" || no "【#4c】配置备份契约不满足"
 
 # ---- #4d 【v2.3.35】三份说明按页面拆开，内容归属不得串台 ----
@@ -991,10 +1003,16 @@ grep -qF 'echo disabled > "$z/mode"' "$BCC" && grep -qF 'thermal_zone*' "$BCC" &
 grep -qF 'echo 0 > "$c/cur_state"' "$BCC" && grep -qF 'cooling_device*' "$BCC" && ok "补刀 cooling 清零循环在位" || no "补刀 cooling 清零循环丢失"
 grep -qF 'boot_completed 补刀' "$BCC" && ok "补刀落盘日志标记在位" || no "补刀日志标记丢失"
 # 4) 三读者同一 config 路径（漂移 → 各读各的、判定分裂；xmap3 只管 service↔pfs，这里补 boot-completed）
-SC=$(grep -m1 '^CONFIG="' $SRC/service.sh | sed 's/.*CONFIG="//;s/".*//')
-PC=$(grep -m1 'CONFIG_FILE="' $SRC/post-fs-data.sh | sed 's/.*CONFIG_FILE="//;s/".*//')
-if [ -n "$SC" ] && [ "$SC" = "$PC" ] && grep -qF "$SC" "$BCC"; then ok "三读者同路径: $SC"
-else no "config 路径分裂: service=[$SC] pfs=[$PC]"; fi
+# 【v2.3.39】CONFIG 定义统一在 lib/common.sh（: "${CONFIG:=...}"）；三脚本只 source，不得各自硬编码副本
+SC=$(grep -m1 'CONFIG:=' $COMMON | sed 's/.*CONFIG:=//;s/}.*//')
+NCONF=$(grep -c 'CONFIG:=' $COMMON)
+NCPY=$(grep -n 'coloros_optimize/config.json' $SRC/service.sh $SRC/post-fs-data.sh $SRC/boot-completed.sh 2>/dev/null \
+  | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' | wc -l | tr -d ' ')
+if [ -n "$SC" ] && [ "$NCONF" = "1" ] && [ "$NCPY" = "0" ] \
+   && grep -q '\. "$MODDIR/lib/common.sh"' $SRC/service.sh \
+   && grep -q '\. "$MODDIR/lib/common.sh"' $SRC/post-fs-data.sh \
+   && grep -q '\. "$MODDIR/lib/common.sh"' "$BCC"; then ok "三读者同路径（lib/common.sh 单一来源，三脚本无硬编码副本）: $SC"
+else no "config 路径分裂或未 source lib/common.sh: common=[$SC] ncpy=$NCPY"; fi
 # 5) zone 白名单三处同源：钉死基准串（单点漂移/删除/三处同步改动一律红 → 改白名单须同步改本锚，属有意设计）
 ZARM='cpu-*|cpuss-*|gpuss-*|shell_front|shell_frame|shell_back|skin-msm-therm)'
 zget(){ grep -m1 'cpu-\*|cpuss-\*' "$1" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'; }
@@ -1064,14 +1082,14 @@ grep -qF 'chcon u:object_r:vendor_configs_file:s0' "$PFD" && ok "档③ SELinux 
 grep -qF 'umount "$_TZC_XML"' $SRC/uninstall.sh && ok "uninstall 档③ umount 还原在位" || no "uninstall 档③ umount 丢失（卸载后中和表仍生效）"
 grep -qF 'rm -f "$WORK_DIR/thermal_neutral.xml"' $SRC/uninstall.sh && ok "uninstall 档③ 副本清理在位" || no "uninstall 档③ 副本未清理"
 # 7) WebUI 判据与脚本同源（路径必须一致，否则"自查显示已生效"而实际没挂）
-grep -qF 'sys_thermal_control_config.xml' $SRC/webroot/index.html && ok "WebUI 自查指向同一档位表路径" || no "WebUI 未指向档位表（自查与实现分裂）"
+grep -qF 'sys_thermal_control_config.xml' $FEAT && ok "WebUI 自查指向同一档位表路径" || no "WebUI 未指向档位表（自查与实现分裂）"
 # 7b) 生效判据必须【内容比对】：/proc/mounts 在 KSU 下实测会看不到 bind（magic mount），
 #     用 mount|grep 当判据会误报"未生效"。判据 = odm 文件与中和副本 md5 相同。
-grep -qF 'md5sum "$f"' $SRC/webroot/index.html && ok "WebUI 自查用内容比对（md5 相同=已生效）" || no "WebUI 自查仍非内容比对（mount 条数不可靠，会假红）"
-grep -qF '/proc/self/mountinfo' $SRC/webroot/index.html && ok "WebUI 自查含 mountinfo 对照（不把 0 条当未生效）" || no "WebUI 自查缺 mountinfo 对照说明"
+grep -qF 'md5sum "$f"' $FEAT && ok "WebUI 自查用内容比对（md5 相同=已生效）" || no "WebUI 自查仍非内容比对（mount 条数不可靠，会假红）"
+grep -qF '/proc/self/mountinfo' $FEAT && ok "WebUI 自查含 mountinfo 对照（不把 0 条当未生效）" || no "WebUI 自查缺 mountinfo 对照说明"
 # 7c) 空串陷阱：md5 取不到时不得判成 neutralized（0 vs 0 假通过）
-grep -qF '[ -n "$a" ] && [ "$a" = "$b" ]' $SRC/webroot/index.html && ok "WebUI md5 判据排除空串假相等" || no "WebUI md5 判据可被空串假通过"
-grep -qF 'mount | grep -q sys_thermal_control_config' $SRC/webroot/index.html && no "WebUI 自查退回 mount 条数判据（KSU 实测会假红）" || ok "WebUI 自查已不再用 mount 条数判据"
+grep -qF '[ -n "$a" ] && [ "$a" = "$b" ]' $FEAT && ok "WebUI md5 判据排除空串假相等" || no "WebUI md5 判据可被空串假通过"
+grep -qF 'mount | grep -q sys_thermal_control_config' $FEAT && no "WebUI 自查退回 mount 条数判据（KSU 实测会假红）" || ok "WebUI 自查已不再用 mount 条数判据"
 # 8) 读取时序自愈：pfs 记挂载时刻 → boot-completed 仅当 Battery 启动早于挂载才 kill 重读。
 #    缺这段的风险：post-fs-data 执行时刻（本机 +8s）晚于 Battery 首读时，中和表白挂且无报错。
 grep -qF 'thermal_bind_at' "$PFD" && ok "档③ 挂载时刻记账在位（thermal_bind_at）" || no "档③ 未记挂载时刻（时序自愈无从判定）"
@@ -1093,6 +1111,7 @@ sed -n '/^enable_pkg() {/,/^}/p' $SRC/service.sh | grep -q 'orig_state_of "$pkg"
 sed -n '/^enable_pkg() {/,/^}/p' $SRC/service.sh | grep -q '不复活' && ok "enable_pkg 不复活被用户卸载的包" || no "enable_pkg 无「不复活」分支"
 # 6) 三态探测必须整行精确（-x）：防包名前缀撞车（com.oplus.ovoicemanager vs .wakeup 实测同装）
 grep -q 'grep -qxF "package:$1"' $SRC/service.sh && ok "pkg_live_state 整行精确匹配（防前缀撞车）" || no "三态探测未用 -qxF（前缀撞车会误判存在）"
+grep -q 'grep -qxF "package:$BOOTFIX_PKG"' $SRC/service.sh && ok "bootfix 包存在判断整行精确匹配（带 package: 前缀）" || no "bootfix 存在判断缺 package: 前缀（pm list 输出为 package:<name>，会永不命中）"
 grep -q 'grep -qxF "package:$pkg"' $SRC/uninstall.sh && ok "uninstall 恢复循环整行精确匹配" || no "uninstall 恢复循环未用 -qxF"
 echo "$ON" | grep -q 'grep -qxF "package:' && ok "WebUI 恢复探测整行精确匹配" || no "WebUI 探测未用 -qxF"
 ! grep -qE '^[^#]*install-existing' $SRC/service.sh && ok "service.sh 零 install-existing 执行（仅注释提及）" || no "service.sh 仍有 install-existing 执行行"
@@ -1181,9 +1200,9 @@ sed -n '/3\. 开发者选项保持开启/,/^fi$/p' $SRC/service.sh | sed -n '/^e
 grep -q 'DevLock' $SRC/boot-completed.sh && grep -q 'development_settings_enabled 1' $SRC/boot-completed.sh \
   && ok "boot-completed.sh 有开机兜底（拉回 enabled=1）" || no "boot-completed.sh 缺开机兜底"
 # 6) WebUI 自检方向必须与语义同向：=1 判 on
-grep -q "development_settings_enabled 2>/dev/null)\" = \"1\" && echo on" $SRC/webroot/index.html \
+grep -q "development_settings_enabled 2>/dev/null)\" = \"1\" && echo on" $FEAT \
   && ok "WebUI checkCmd 以 =1 判 on（与语义同向）" || no "WebUI checkCmd 方向仍是反的"
-grep -q "= \"0\" && echo locked" $SRC/webroot/index.html && no "WebUI checkCmd 仍以 =0 判 locked（旧 bug 残留）" || ok "WebUI 无 =0 判 locked 残留"
+grep -q "= \"0\" && echo locked" $FEAT && no "WebUI checkCmd 仍以 =0 判 locked（旧 bug 残留）" || ok "WebUI 无 =0 判 locked 残留"
 # 7) 卸载侧不替用户改回来
 grep -nE 'development_settings_enabled' $SRC/uninstall.sh 2>/dev/null | grep -vE '^[0-9]+:[[:space:]]*#' \
   && no "uninstall.sh 仍在写 development_settings_enabled（应只清 lock）" || ok "uninstall.sh 不写 development_settings_enabled"
@@ -1206,9 +1225,9 @@ GONE=$(grep -nE 'swappiness|compact_unevictable_allowed|dirty_ratio|kernel/print
 [ -z "$GONE" ] && ok "service.sh 已停写 swappiness / compact_unevictable_allowed / dirty_ratio / printk / THP（v2.3.21~22）" || { no "service.sh 仍在写已删除的内核参数"; echo "$GONE" | sed 's/^/       /'; }
 # 2) 【v2.3.22】extra_kernel_optimization 整个开关已删除（实测空转），三处必须同步无残留
 #    （注释里会提到这些名字，故判定前先剥注释行）
-grep -m1 'ALL_KEYS="' $SRC/service.sh | grep -q extra_kernel_optimization \
+grep -m1 'ALL_KEYS="' $COMMON | grep -q extra_kernel_optimization \
   && no "ALL_KEYS 仍含 extra_kernel_optimization" || ok "ALL_KEYS 已无 extra_kernel_optimization"
-grep -q "key: 'extra_kernel_optimization'" $SRC/webroot/index.html \
+grep -q "key: 'extra_kernel_optimization'" $FEAT \
   && no "WebUI 仍有 extra_kernel_optimization 开关" || ok "WebUI 已无 extra_kernel_optimization 开关"
 grep -n 'extra_kernel_optimization' $SRC/service.sh 2>/dev/null | grep -vE '^[0-9]+:[[:space:]]*#' | grep -q . \
   && no "service.sh 代码行仍引用 extra_kernel_optimization" || ok "service.sh 仅在注释中提及该开关（无代码引用）"
@@ -1250,13 +1269,13 @@ for _p in 'echo 100 > /proc/sys/vm/swappiness' \
 done
 [ "$LEGACY_OK" = "1" ] && ok "uninstall 保留 3 项旧版残留回滚（swappiness/compact/dirty_ratio；THP 两项见上条）" || no "uninstall 旧版残留回滚缺失（升级用户卸载后会留旧值）"
 # 8) WebUI 云控开关自检必须查自身域名（整段标记会让"只开 scene"误报）
-grep -q 'htms.heytapmobi.com\$' $SRC/webroot/index.html && ok "block_cloud_hosts checkCmd 用自身域名判定" || no "block_cloud_hosts checkCmd 未用自身域名"
+grep -q 'htms.heytapmobi.com\$' $FEAT && ok "block_cloud_hosts checkCmd 用自身域名判定" || no "block_cloud_hosts checkCmd 未用自身域名"
 grep -qF '"htms.heytapmobile.com"' $SRC/cloud_hosts.sh && ok "云控备用域名 htms.heytapmobile.com 已覆盖" || no "云控备用域名 htms.heytapmobile.com 缺失（主域被拦后 SDK 会回退）"
-grep -q 'errlog.umeng.com\$' $SRC/webroot/index.html && ok "block_sdk_telemetry checkCmd 用自身域名判定" || no "block_sdk_telemetry checkCmd 未用自身域名"
+grep -q 'errlog.umeng.com\$' $FEAT && ok "block_sdk_telemetry checkCmd 用自身域名判定" || no "block_sdk_telemetry checkCmd 未用自身域名"
 # 8b) 第三方 SDK 遥测开关三处齐全（域名定义 / 开机复核 / WebUI 卡片）
 grep -q 'is_on "block_sdk_telemetry"' $SRC/cloud_hosts.sh && ok "cloud_hosts.sh 有 block_sdk_telemetry 域名块" || no "cloud_hosts.sh 缺 block_sdk_telemetry"
 grep -q 'is_on "block_sdk_telemetry"' $SRC/boot-completed.sh && ok "boot-completed.sh 复核判断含 block_sdk_telemetry" || no "boot-completed.sh 复核判断缺 block_sdk_telemetry"
-grep -q "key: 'block_sdk_telemetry'" $SRC/webroot/index.html && ok "WebUI 有 block_sdk_telemetry 卡片" || no "WebUI 缺 block_sdk_telemetry 卡片"
+grep -q "key: 'block_sdk_telemetry'" $FEAT && ok "WebUI 有 block_sdk_telemetry 卡片" || no "WebUI 缺 block_sdk_telemetry 卡片"
 # 8c) 55 个遥测域名必须全在 cloud_hosts.sh 里（防漏写/写错）
 SDK_MISS=""
 for d in errlog.umeng.com errlogos.umeng.com errnewlog.umeng.com errnewlogos.umeng.com offmsg.umeng.com aspect-upush.umeng.com msg.umengcloud.com alogus.umeng.com alogsus.umeng.com apmlog.snssdk.com rtapplog.snssdk.com rtlog.snssdk.com cgp.snssdk.com h.trace.qq.com otheve.beacon.qq.com astat.bugly.qcloud.com astat.bugly.cros.wr.pvp.net cgi.qplus.com rttgpsreport.map.qq.com mdap.alipaylog.com cn-hangzhou-mas-log.cloud.alipay.com adx.ads.oppomobile.com ad.oceanengine.com athena-api.oceanengine.com api-audit.heytapmobi.com ilogkit-service-cn.allawntech.com u.bot.heytapmobi.com bugtrace.3g.qq.com stat.huluxia.com kernellog.browser.heytapmobi.com dev-xlog-service.wanyol.com logu.hpplay.cn collect.ux.21cn.com mdap.alipay.com mdap.mpaas.cn-hangzhou.aliyuncs.com loggw-extiny.alipay.com rtlog.zijieapi.com toblog-alink.ctobsnssdk.com tobapplog.volceapplog.com toblog.volceapplog.com cnlogs.umeng.com ulogs.umeng.com ulogs.umengcloud.com plbslog.umeng.com pslog.umeng.com preulogs.umeng.com apiinit.amap.com log.qchannel03.cn epoch-cn.cdo.heytapmobi.com epoch.cdo.oppomobile.com nearby.dc.oppomobile.com cort-report-cn.heytapmobi.com ocloud-webdata-cn.heytapmobi.com mdp-usertrace-cn.wanyol.com usertrace-inter-cn.wanyol.com; do
@@ -1282,6 +1301,106 @@ sed -n '/1\. Logd/,/^fi$/p' $SRC/service.sh | grep -q 'setprop ctl.stop logd' \
 grep -q 'mount -o bind "$DUMMY" "$TARGET"' $SRC/post-fs-data.sh && ok "logd 覆盖仍走 bind（post-fs-data）" || no "logd bind 覆盖丢失"
 # 12) 主题开关只由 PKG_TABLE 承担，不得再出现属性写入段
 sed -n '/17\. 主题/,/二级分组总开关/p' $SRC/service.sh | grep -nE '^[[:space:]]*setprop' && no "主题段仍有 setprop" || ok "主题开关纯包驱动（无属性写入）"
+
+echo "═══ F22. 临时 root（late-load）持久化门控（2026-12-26）═══"
+# 背景：late-load（免刷机临时 root）冷重启即回无 root，模块脚本不再运行 →
+#   pm disable / persist 属性 / Settings.Global 等持久写入无法自动回滚。
+#   规则：脚本跳过持久化写入段（日志写明「临时 root：跳过持久化项」），
+#   保留 bind / sysctl / kill / hosts 等瞬态操作；WebUI 禁用分支只写 config 不即时 pm。
+# 【v2.3.39】判定函数抽到 lib/common.sh 单一来源；三脚本必须 source 并调用 detect_late_load_root
+grep -q 'is_late_load_root() {' "$COMMON" && grep -q 'KSU_LATE_LOAD' "$COMMON" && grep -q 'KSU_RUNTIME_MODE' "$COMMON" \
+  && ok "lib/common.sh 含 late-load 判定（KSU_LATE_LOAD / KSU_RUNTIME_MODE + ksud 兜底）" \
+  || no "lib/common.sh 缺 late-load 判定"
+grep -qF "grep -qE 'late_load: true|runtime_mode: late-load'" "$COMMON" \
+  && ok "lib/common.sh ksud 兜底同时认 late_load: true 与 runtime_mode: late-load（与 WebUI 同判据）" \
+  || no "lib/common.sh ksud 兜底未认 runtime_mode: late-load"
+for _f in service.sh post-fs-data.sh boot-completed.sh; do
+  grep -q '\. "$MODDIR/lib/common.sh"' "$SRC/$_f" && grep -q '^detect_late_load_root$' "$SRC/$_f" \
+    && ok "$_f source lib/common.sh 并调用 detect_late_load_root" \
+    || no "$_f 未 source lib/common.sh 或未调用 detect_late_load_root"
+done
+DP_BODY=$(sed -n '/^disable_pkg() {/,/^}/p' $SRC/service.sh)
+DP_G=$(echo "$DP_BODY" | grep -n 'LATE_LOAD_ROOT' | head -1 | cut -d: -f1)
+DP_P=$(echo "$DP_BODY" | grep -n 'pm disable-user' | head -1 | cut -d: -f1)
+if [ -n "$DP_G" ] && [ -n "$DP_P" ] && [ "$DP_G" -lt "$DP_P" ] && echo "$DP_BODY" | grep -q '临时 root：跳过持久化项（pm disable）'; then
+  ok "disable_pkg 先 gate 再 pm disable（临时 root 跳过并记日志）"
+else
+  no "disable_pkg 缺临时 root gate 或顺序错误 (gate=$DP_G pm=$DP_P)"
+fi
+sed -n '/^enable_pkg() {/,/^}/p' $SRC/service.sh | grep -q 'LATE_LOAD_ROOT' \
+  && no "enable_pkg 被错误 gate（恢复路径应保留）" || ok "enable_pkg 未被 gate（恢复路径照常）"
+grep -A4 'BOOTFIX_PKG="com.wifi.masterkey.lite"' $SRC/service.sh | grep -q 'LATE_LOAD_ROOT' \
+  && ok "bootfix 直接 pm disable 前有临时 root gate" || no "bootfix 缺临时 root gate"
+sed -n '/3\. 开发者选项保持开启/,/^fi$/p' $SRC/service.sh | grep -q 'LATE_LOAD_ROOT' \
+  && ok "service.sh DevLock 段有临时 root gate（settings/persist 跳过）" || no "service.sh DevLock 段无 gate"
+sed -n '/6\. 预加载/,/^fi$/p' $SRC/service.sh | grep -q 'LATE_LOAD_ROOT' \
+  && ok "service.sh Preload 段有临时 root gate（persist.sys.preload 跳过）" || no "service.sh Preload 段无 gate"
+sed -n '/1\. Logd/,/^fi$/p' $SRC/service.sh | grep -q 'LATE_LOAD_ROOT' \
+  && no "Logd 瞬态段被错误 gate（临时 root 下应保留）" || ok "Logd 瞬态段未被 gate（临时 root 下仍生效）"
+sed -n '/去温控·档② oiface/,/^fi$/p' $SRC/post-fs-data.sh | grep -q 'LATE_LOAD_ROOT' \
+  && ok "post-fs-data oiface 段有临时 root gate" || no "post-fs-data oiface 段无 gate"
+grep -q 'LATE_LOAD_ROOT' $SRC/boot-completed.sh \
+  && ok "boot-completed DevLock 兜底有临时 root gate" || no "boot-completed DevLock 无 gate"
+# WebUI：late-load 探测 + 显著警告 + 禁用分支只写 config 不即时 pm
+WUI=$SRC/webroot/index.html
+grep -q 'lateLoadRoot: null' $WUI && grep -q 'ksud debug info' $WUI && grep -q 'late_load:' $WUI && grep -q 'runtime_mode:' $WUI \
+  && ok "WebUI 有 late-load 三态判定（data + mounted 探 ksud debug info）" || no "WebUI 缺 late-load 判定"
+grep -q 'class="late-load-banner" v-if="lateLoadRoot === true"' $WUI && grep -q '只能重新越狱进入临时 root 或 recovery 恢复' $WUI \
+  && ok "WebUI 有临时 root 显著警告条（含冷重启不可回滚/recovery 提示）" || no "WebUI 缺临时 root 警告条"
+WSW=$(sed -n '/onSwitchChange: function/,/^    },/p' $WUI)
+echo "$WSW" | grep -q '_lateLoadPass' && echo "$WSW" | grep -q 'self.lateLoadRoot === true && wantOn' && echo "$WSW" | grep -q '未执行 pm disable' \
+  && ok "onSwitchChange：临时 root 先确认、禁用分支不即时 pm" || no "onSwitchChange 临时 root 门控缺失"
+WPK=$(sed -n '/onPkgSwitch: function/,/^    },/p' $WUI)
+echo "$WPK" | grep -q '_lateLoadPkgPass' && echo "$WPK" | grep -q '未执行 pm disable' \
+  && ok "onPkgSwitch：临时 root 禁用分支只存配置不即时 pm" || no "onPkgSwitch 临时 root 门控缺失"
+grep -q 'self.lateLoadRoot === true && pp.disable' $WUI && grep -q 'lateSkip' $WUI \
+  && ok "导入配置：临时 root 跳过 pm disable 分支（保留 pm enable）" || no "导入配置缺临时 root 禁用分支拦截"
+WSG=$(sed -n '/onSubGroupSwitch: function/,/^    },/p' $WUI)
+echo "$WSG" | grep -q '_lateLoadPass' && echo "$WSG" | grep -q '仅保存配置' \
+  && ok "分组总开关（onSubGroupSwitch）同走确认门（取消不改 config）" || no "onSubGroupSwitch 缺确认门"
+
+echo "═══ F23. 软重启重放保护（v2.3.38 · 2026-12-26 挂载风暴事故修复）═══"
+# 事故：KSU 软重启在【运行中的系统】上重跑 post-fs-data.sh（stop → on_post_fs_data → start），
+#   本脚本无条件重新 mount → busybox mount 卡在 attach_recursive_mnt 50~84s（RCU stall）→
+#   system_server 被 watchdog 连续杀死；bootloop 计数被重放推到 4 → 模块自写 disable 停用。
+# 修复：同 boot_id 跳过 + 并发锁 + bootloop 分支写完 disable 即 exit 0。
+PFD=$SRC/post-fs-data.sh
+grep -qF 'BOOT_ID_FILE="$WORK_DIR/.last_boot_id"' "$PFD" && ok "boot_id 记录路径在位" || no "boot_id 记录路径丢失"
+grep -qF '/proc/sys/kernel/random/boot_id' "$PFD" && ok "判据读 kernel boot_id（软重启不改内核）" || no "未读 boot_id 判据"
+L_BI=$(grep -n 'CUR_BOOT_ID=$(cat /proc/sys/kernel/random/boot_id' "$PFD" | head -1 | cut -d: -f1)
+L_CNT=$(grep -n 'CURRENT_COUNT=$(cat "$BOOT_COUNT_FILE"' "$PFD" | head -1 | cut -d: -f1)
+L_TR=$(grep -n '^: > "$LOG_FILE"' "$PFD" | head -1 | cut -d: -f1)
+if [ -n "$L_BI" ] && [ -n "$L_CNT" ] && [ -n "$L_TR" ] && [ "$L_BI" -lt "$L_TR" ] && [ "$L_TR" -lt "$L_CNT" ]; then
+  ok "门控顺序正确：boot_id 判定 → log 截断 → bootloop 计数（重放不增计数、不丢日志）"
+else
+  no "门控顺序错误 (boot_id=$L_BI truncate=$L_TR count=$L_CNT)"
+fi
+sed -n "$L_BI,+4p" "$PFD" | grep -q 'exit 0' && ok "boot_id 相同分支 exit 0（不挂载、不增计数）" || no "跳过分支缺 exit 0"
+grep -qF 'LOCK_DIR="$WORK_DIR/.post-fs-data.lock"' "$PFD" && grep -q 'mkdir "\$LOCK_DIR"' "$PFD" \
+  && ok "并发锁（原子 mkdir）在位" || no "缺并发锁（并发 mount 会叠加传播）"
+grep -qF "trap 'rm -rf \"\$LOCK_DIR\" 2>/dev/null' 0" "$PFD" && ok "锁释放 trap 在位（信号 0，兼容 mksh）" || no "锁 trap 缺失（锁泄漏到下次开机）"
+sed -n '/^LOCK_DIR=/,/^trap /p' "$PFD" | grep -qF '[ "$_lk_id" = "$CUR_BOOT_ID" ]' \
+  && ok "并发锁区分同 boot 在跑（只有过期锁才清）" || no "并发锁未区分同 boot 在跑"
+sed -n '/CURRENT_COUNT" -ge 3/,/^fi$/p' "$PFD" | grep -q 'exit 0' \
+  && ok "bootloop 分支写 disable 后 exit 0（不再继续 remount）" || no "bootloop 分支缺 exit 0（事故里继续 remount）"
+# 【v2.3.39】手动重新启用后不得被旧计数再次禁用（2026-12-26：计卡 4 + flag 在 → "模块无法开启"）
+sed -n '/^BOOT_COUNT_FILE=/,/^CURRENT_COUNT=\$((CURRENT_COUNT + 1))/p' "$PFD" | grep -q 'if \[ -f "\$BOOTLOOP_FLAG" \]' \
+  && sed -n '/^BOOT_COUNT_FILE=/,/^CURRENT_COUNT=\$((CURRENT_COUNT + 1))/p' "$PFD" | grep -q 'CURRENT_COUNT=0' \
+  && ok "bootloop_flag 存在 = 用户已手动重新启用 → 计数清零重来（不再立即再禁用）" \
+  || no "手动重新启用仍会被旧计数（≥3）立刻再禁用 —— 表现就是模块无法开启"
+grep -qF 'rm -f "$WORK_DIR/.last_boot_id"' $SRC/uninstall.sh && ok "uninstall 清理 .last_boot_id" || no "uninstall 未清理 .last_boot_id"
+grep -qF 'rm -rf "$WORK_DIR/.post-fs-data.lock"' $SRC/uninstall.sh && ok "uninstall 清理并发锁目录" || no "uninstall 未清理并发锁目录"
+grep -qF '/proc/sys/kernel/random/boot_id' $SRC/customize.sh && grep -qF '.last_boot_id' $SRC/customize.sh \
+  && ok "customize.sh 安装时即记 boot_id（装完不冷重启直接软重启也不重放）" || no "customize.sh 未记 boot_id（首装后软重启仍会重放挂载）"
+
+echo "═══ F24. 离线沙箱 + spec 单一数据源（v2.3.39 固化）═══"
+bash "$CI/sandbox_late_load.sh" >/dev/null 2>&1 && ok "late-load 离线沙箱全通过（31 项）" \
+  || { no "late-load 离线沙箱失败"; bash "$CI/sandbox_late_load.sh" 2>&1 | grep FAIL | sed 's/^/       /'; }
+node "$CI/check_spec.js" >/dev/null 2>&1 && ok "spec/features.json ↔ 各处清单一致" \
+  || { no "spec 校验失败"; node "$CI/check_spec.js" 2>&1 | grep '❌' | sed 's/^/       /'; }
+# 【v2.3.39 实机踩坑】audit11.js 仍从 index.html 取 FEATURES → eval('()') SyntaxError（拆分后漏改此文件）
+grep -qF "webroot/assets/features.js" "$CI/audit11.js" && ok "audit11.js 从 features.js 取 FEATURES（拆分后不漏改）" \
+  || no "audit11.js 仍读 index.html 的 FEATURES（拆分后必崩）"
 
 echo "════════ 结果：$P 通过 / $F 失败 ════════"
 [ "$F" = "0" ] && echo "🎉 全部通过" || echo "⚠️ 有失败项"

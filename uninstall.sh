@@ -325,6 +325,9 @@ rm -f "$WORK_DIR/dummy" 2>/dev/null
 # v2.3.36：档③ 去温控的中和表副本（umount 已在 4b 完成，这里只删文件）
 rm -f "$WORK_DIR/thermal_neutral.xml" "$WORK_DIR/thermal_neutral.xml.tmp" 2>/dev/null
 rm -f "$WORK_DIR/thermal_bind_at" 2>/dev/null
+# v2.3.38：软重启重放保护的状态（boot_id 记录 + 并发锁目录）
+rm -f "$WORK_DIR/.last_boot_id" 2>/dev/null
+rm -rf "$WORK_DIR/.post-fs-data.lock" 2>/dev/null
 rm -f "$ORIG_STATE_FILE" 2>/dev/null   # 清理包归属基线（回滚已完成，无残留）
 # v2.3.7：清理 WiFi persist 副本临时文件
 rm -f "$WORK_DIR/cnss_diag.persist.conf" 2>/dev/null

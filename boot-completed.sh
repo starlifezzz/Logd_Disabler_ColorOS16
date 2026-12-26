@@ -1,5 +1,14 @@
 #!/system/bin/sh
 MODDIR=${0%/*}
+# 公共函数：is_on / is_late_load_root / detect_late_load_root（见 lib/common.sh）
+# 本脚本不写 post-fs-data/service 日志（统一写 CLOUD_LOG），故不定义 LOG_FILE。
+. "$MODDIR/lib/common.sh"
+
+# ===================== 临时 root（late-load）判定 =====================
+# 判定函数统一在 lib/common.sh（同 service.sh；late-load 真机未实测）。
+# 临时 root 冷重启后模块不运行 → 持久写入（Settings.Global）无法自动回滚，必须跳过；
+# 云控 hosts 复核 / 去温控等瞬态操作重启自然失效，保留。
+detect_late_load_root
 
 # 系统完全启动，证明没有发生 Bootloop，重置计数器
 BOOT_COUNT_FILE="/data/adb/coloros_optimize_boot_count"
@@ -38,12 +47,7 @@ if ! pidof system_server >/dev/null 2>&1; then
 fi
 
 # ===================== 配置读取（本文件多节共用） =====================
-# 【为什么单列】原 is_on 定义在 hosts 段内部，新增的开发者选项兜底也要用；
-#   提到公共段，避免两处各写一份判定逻辑导致不一致。
-CONFIG_FILE="/data/adb/coloros_optimize/config.json"
-is_on() {
-    grep -qE "[\"']$1[\"'][[:space:]]*:[[:space:]]*true" "$CONFIG_FILE" 2>/dev/null
-}
+# is_on 统一在 lib/common.sh（CONFIG 路径也由它统一定义：/data/adb/coloros_optimize/config.json）。
 
 # ===================== 云控域名 hosts 最终复核 =====================
 # 【为什么还要复核】post-fs-data / service.sh 都挂过，但 bindhosts 等 hosts 模块
@@ -52,6 +56,9 @@ is_on() {
 # 【警告】被拦域名解析到 0.0.0.0：场景卡片与短信推广可能不再刷新。
 # 【回滚】关闭 WebUI 对应开关后重启，或卸载模块即恢复。
 CLOUD_LOG="/data/adb/logd_disabler/service.log"
+if [ "$LATE_LOAD_ROOT" = "1" ]; then
+    echo "[$(date '+%Y-%m-%d %H:%M:%S')] [环境] 检测到临时 root（late-load）：跳过持久化项（DevLock），保留 hosts 复核 / 去温控等瞬态操作" >> "$CLOUD_LOG"
+fi
 if [ -f "$MODDIR/cloud_hosts.sh" ]; then
     . "$MODDIR/cloud_hosts.sh"
     if is_on "block_cloud_hosts" || is_on "block_scene_hosts" || is_on "block_sdk_telemetry"; then
@@ -72,7 +79,12 @@ fi
 #   旧版写反（enabled=0 + lock=1）才是重启后失效的真凶，详见 service.sh 第 3 节注释。
 # 【警告】写 Settings.Global 数据库，不改系统分区；关闭本项后模块不再干预该值。
 # 【回滚】WebUI 关闭本项重启即可，用户自己关开发者选项不会被模块改回来。
-if is_on "lock_developer_options"; then
+if [ "$LATE_LOAD_ROOT" = "1" ]; then
+    # 【临时 root】Settings.Global 持久写入（冷重启无法自动回滚）→ 跳过整个兜底段
+    if is_on "lock_developer_options"; then
+        echo "[$(date '+%Y-%m-%d %H:%M:%S')] [DevLock] 临时 root：跳过持久化项（development_settings_enabled）" >> "$CLOUD_LOG"
+    fi
+elif is_on "lock_developer_options"; then
     _dev=$(settings get global development_settings_enabled 2>/dev/null | tr -d '[:space:]')
     if [ "$_dev" != "1" ]; then
         settings put global development_settings_enabled 1 2>/dev/null
@@ -88,7 +100,7 @@ fi
 #   触发，专治该窗口；白名单与 8c / uninstall 4b 完全同源。
 # 【警告】⚠️ 高风险：解除温控后机身与电池持续高温（电池/充电安全保护仍保留）。
 # 【回滚】WebUI 关闭本项重启即恢复；卸载模块由 uninstall.sh 4b 节立即回滚。
-if grep -q '"disable_thermal_control": *true' "/data/adb/coloros_optimize/config.json" 2>/dev/null; then
+if grep -q '"disable_thermal_control": *true' "$CONFIG" 2>/dev/null; then
     sleep 20
     _zn=0
     for z in /sys/class/thermal/thermal_zone*; do
@@ -119,7 +131,7 @@ fi
 # 【警告】对 com.oplus.battery 执行 kill -9；它由系统常驻服务自动拉起（实测 4~10s）。
 #   本模块不禁用该包，也不改动其任何设置，仅使其重新读取档位表。
 # 【回滚】关闭去温控开关即不再执行；卸载模块后本节随之消失。
-if grep -q '"disable_thermal_control": *true' "/data/adb/coloros_optimize/config.json" 2>/dev/null; then
+if grep -q '"disable_thermal_control": *true' "$CONFIG" 2>/dev/null; then
     _tba=$(tr -dc '0-9' < /data/adb/logd_disabler/thermal_bind_at 2>/dev/null)
     if [ -n "$_tba" ]; then
         for _bp in $(pidof com.oplus.battery 2>/dev/null); do

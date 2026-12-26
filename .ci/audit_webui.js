@@ -23,7 +23,11 @@ const html = fs.readFileSync(IDX, 'utf8');
 const stripC = s => s.replace(/\/\*[\s\S]*?\*\//g, x => ' '.repeat(x.length));
 
 /* ---------- 切分模板 / 脚本 ---------- */
-const scripts = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].map(m => m[1]);
+// v2.3.39：页面自有脚本拆到 assets/features.js（FEATURES）与 assets/app-core.js（纯函数），
+//   index.html 通过 <script src> 加载。沙箱按浏览器真实顺序先执行这两个再执行内联脚本。
+const EXT_SCRIPTS = ['features.js', 'app-core.js'].map(f => fs.readFileSync(SRC + '/assets/' + f, 'utf8'));
+const INLINE_SCRIPTS = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].map(m => m[1]);
+const scripts = [...EXT_SCRIPTS, ...INLINE_SCRIPTS];
 const templateOnly = html.replace(/<script(?![^>]*\bsrc=)[^>]*>[\s\S]*?<\/script>/g, '');
 
 /* ════════ A. Vue 绑定完整性 ════════ */

@@ -13,7 +13,7 @@ ok(){ echo "  ✅ $1"; P=$((P+1)); }
 no(){ echo "  ❌ $1"; F=$((F+1)); }
 wt(){ echo "  ⚠️  $1"; }
 
-SH="service.sh post-fs-data.sh uninstall.sh customize.sh boot-completed.sh"
+SH="service.sh post-fs-data.sh uninstall.sh customize.sh boot-completed.sh lib/common.sh"
 
 echo "═══ A. KernelSU 兼容性硬红线 ═══"
 HIT=$(grep -nE "mount[[:space:]]+-o[[:space:]]*rw,remount|mount[[:space:]]+-o[[:space:]]*remount,rw" $SRC/*.sh 2>/dev/null)
@@ -178,6 +178,38 @@ for f in service.sh boot-completed.sh; do
   done
 done
 [ -z "$BAD" ] && ok "所有 pkill / pm disable 近旁均有中文警告或风险说明" || wt "部分高风险命令缺警示注释：$BAD"
+
+echo "═══ E2. 临时 root（late-load）持久化门控 ═══"
+LL=0
+# 【v2.3.39】判定函数抽到 lib/common.sh 单一来源；三脚本必须 source 并调用 detect_late_load_root
+grep -q 'is_late_load_root() {' "$SRC/lib/common.sh" && grep -q 'KSU_LATE_LOAD' "$SRC/lib/common.sh" && grep -q 'KSU_RUNTIME_MODE' "$SRC/lib/common.sh" \
+  || { no "lib/common.sh 缺 late-load 判定"; LL=1; }
+for f in service.sh post-fs-data.sh boot-completed.sh; do
+  grep -q '\. "$MODDIR/lib/common.sh"' "$SRC/$f" && grep -q '^detect_late_load_root$' "$SRC/$f" \
+    || { no "$f 未 source lib/common.sh 或未调用 detect_late_load_root"; LL=1; }
+done
+[ "$LL" = "0" ] && ok "lib/common.sh 含 late-load 判定（KSU_LATE_LOAD / KSU_RUNTIME_MODE + ksud 兜底），三脚本均调用"
+
+DP_S=$(sed -n '/^disable_pkg() {/,/^}/p' "$SRC/service.sh")
+G=$(echo "$DP_S" | grep -n 'LATE_LOAD_ROOT' | head -1 | cut -d: -f1)
+P=$(echo "$DP_S" | grep -n 'pm disable-user' | head -1 | cut -d: -f1)
+if [ -n "$G" ] && [ -n "$P" ] && [ "$G" -lt "$P" ]; then
+  ok "disable_pkg 先判临时 root 再 pm disable（跳过持久化项）"
+else
+  no "disable_pkg 缺临时 root 门控或顺序错误 (gate=${G:-无} pm=${P:-无})"
+fi
+
+sed -n '/^enable_pkg() {/,/^}/p' "$SRC/service.sh" | grep -q 'LATE_LOAD_ROOT' \
+  && no "enable_pkg 被错误门控（恢复路径应保留）" || ok "enable_pkg 未被门控（恢复路径照常）"
+
+sed -n '/3\. 开发者选项保持开启/,/^fi$/p' "$SRC/service.sh" | grep -q 'LATE_LOAD_ROOT' \
+  && ok "service.sh DevLock 段有临时 root 门控" || no "service.sh DevLock 段缺门控"
+sed -n '/6\. 预加载/,/^fi$/p' "$SRC/service.sh" | grep -q 'LATE_LOAD_ROOT' \
+  && ok "service.sh Preload 段有临时 root 门控" || no "service.sh Preload 段缺门控"
+sed -n '/去温控·档② oiface/,/^fi$/p' "$SRC/post-fs-data.sh" | grep -q 'LATE_LOAD_ROOT' \
+  && ok "post-fs-data oiface 段有临时 root 门控" || no "post-fs-data oiface 段缺门控"
+grep -q 'LATE_LOAD_ROOT' "$SRC/boot-completed.sh" \
+  && ok "boot-completed DevLock 兜底有临时 root 门控" || no "boot-completed DevLock 缺门控"
 
 echo "═══ F. 语法 ═══"
 SYN=0

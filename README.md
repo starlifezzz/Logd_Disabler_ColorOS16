@@ -67,7 +67,7 @@
 ## 恢复与排错
 
 ```text
-配置  /data/adb/coloros_optimize/config.json   # 模块外目录，升级不覆盖
+配置  /data/adb/coloros_optimize/config.json   # 模块外目录，升级不覆盖；只由 WebUI 写入，勿手改
 日志  /data/adb/logd_disabler/service.log             # 界面「日志」页可直接看
       /data/adb/logd_disabler/post-fs-data.log
 ```
@@ -76,6 +76,7 @@
 | :--- | :--- |
 | 想恢复原样 | 界面里把开关全关 + 重启；或**卸载模块 + 重启**，本模块做过的改动全部回滚（hosts 挂载层在重启时清掉）。⚠️ 你自己或其它工具改过的状态不在还原范围 |
 | 改了没生效 | 改完开关要**重启**才生效 |
+| 想重置配置 | 界面里全关；或**删掉** `config.json` 后重启（脚本会生成全关闭的默认配置）。⚠️ **不要手改** `config.json`：脚本按 `"key": true` 逐键匹配，写错一处即被当成关；若把文件改坏（丢掉 `version` 键或格式无法解析），下次开机会走「全部关闭」兜底分支，**已禁用的包会被全量恢复** |
 | 出问题了 | 先看界面「日志」页，再提 [Issue](https://github.com/starlifezzz/Logd_Disabler_ColorOS16/issues) |
 
 ## 兼容性

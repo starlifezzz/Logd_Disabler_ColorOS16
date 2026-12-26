@@ -28,21 +28,16 @@ jobs:
           echo "version=$(grep '^version=' module.prop | cut -d= -f2)" >> "$GITHUB_OUTPUT"
           echo "version_code=$(grep '^versionCode=' module.prop | cut -d= -f2)" >> "$GITHUB_OUTPUT"
 
-      # 打包可刷 zip：改用【排除法】，与本地 zip.sh / .ci/build_zip.py 完全一致
-      # 【历史修复】旧版用白名单，导致 sepolicy.rule 与 uninstall.sh 被漏打包：
-      #   - 缺 sepolicy.rule → pm 全部报 "Can't find service: package"
-      #   - 缺 uninstall.sh  → 卸载后不回滚，包/属性/挂载永久残留
-      #   实测 Release v2.3.0 zip(15 条目) 确认两文件缺失。
-      # 【v2.3.23】上架 KernelSU Modules：排除仓库元数据与 CI 工具，不进用户设备
-      #   （.ci/* 是门禁脚本、coloros.md 是事故档案、module.yaml 是列表元数据，
-      #     三者都不参与模块运行，KSU 只读 module.prop + 各脚本 + webroot/）
+      # 打包可刷 zip：规则只在 .ci/build_zip.py 一处维护（本地 zip.sh 同入口）
+      # 【历史修复】旧版白名单漏打 sepolicy.rule（pm 报 Can't find service: package）
+      #   与 uninstall.sh（卸载不回滚）；排除法见 build_zip.py 顶部注释。
+      # 【v2.3.23】上架 KernelSU Modules：仓库元数据 / CI 工具不进用户设备。
+      # 【统一入口】旧版此处自带一份 zip -x 规则，与 build_zip.py 已漂移
+      #   （未排除 META-INF / __pycache__ / *.orig 等）→ 改为直接调用 build_zip.py，
+      #   主脚本内部同时做必需文件与权限自检（失败即非零退出）。
       - name: Package module zip
         run: |
-          sudo apt-get update && sudo apt-get install -y zip
-          zip -9 -r coloros_optimize.zip . \
-            -x "*.git*" "*.github*" "*.lingma*" ".gitignore" "README.md" \
-            "coloros_optimize.zip" "zip.sh" "update.json" "reference/*" \
-            ".ci/*" "coloros.md" "module.yaml"
+          python3 .ci/build_zip.py
           echo "--- zip contents ---"
           unzip -l coloros_optimize.zip
 
@@ -50,10 +45,12 @@ jobs:
       - name: Verify zip contains required files
         run: |
           FAIL=0
+          # lib/common.sh 三脚本 source（缺它开机全脚本报错）；两个 assets 为 WebUI 拆分产物
           for f in module.prop customize.sh service.sh post-fs-data.sh \
                    boot-completed.sh uninstall.sh sepolicy.rule \
                    cnss_diag_off.conf cnss_diag_always_on_off.conf \
-                   webroot/index.html; do
+                   webroot/index.html lib/common.sh \
+                   webroot/assets/features.js webroot/assets/app-core.js; do
             if unzip -l coloros_optimize.zip | grep -qE "[[:space:]](\./)?${f}\$"; then
               echo "✅ $f"
             else

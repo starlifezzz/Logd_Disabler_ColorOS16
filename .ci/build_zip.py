@@ -2,12 +2,12 @@ import os, re, subprocess, zipfile, stat, sys
 SRC=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # 项目根（本脚本位于 .ci/ 下）
 OUT=os.path.join(SRC,'coloros_optimize.zip')
 
-# 排除规则照抄 zip.sh
-# 完全照抄 CI 的 -x 规则：*.git* *.github* *.lingma* .gitignore README.md
-#   coloros_optimize.zip zip.sh update.json reference/*
-#   .ci/* coloros.md module.yaml（v2.3.23 上架 KSU Modules：仓库元数据不进用户设备）
-EXCL_DIRS = {'.git','.github','.lingma','reference','META-INF','node_modules','__pycache__','.ci'}
-EXCL_FILES = {'coloros_optimize.zip','verify_status.sh','README.md',
+# 【单一来源】打包排除规则只在本文件维护：本地 zip.sh 与 .github/workflows/main.yml
+#   都调用本脚本，不再各自维护一份 -x 列表（旧版三处规则已漂移：
+#   workflow 未排除 META-INF/__pycache__/*.orig 等）。
+# 排除 = 仓库元数据 + CI 工具，不进用户设备（v2.3.23 上架 KSU Modules 规则）
+EXCL_DIRS = {'.git','.github','.lingma','reference','META-INF','node_modules','__pycache__','.ci','spec'}
+EXCL_FILES = {'coloros_optimize.zip','verify_status.sh','README.md','ARCHITECTURE.md',
               '.gitignore','zip.sh','update.json','coloros.md','module.yaml'}
 EXCL_PAT = re.compile(r'^(verify_.*|.*\.orig|.*\.bak|.*\.swp)$')
 
@@ -46,7 +46,9 @@ print(f"✅ 已构建 {OUT}  {os.path.getsize(OUT)} 字节  {len(files)} 个文�
 # 照抄 .github/workflows/main.yml 的 Verify zip contains required files 步骤
 REQ=['module.prop','customize.sh','service.sh','post-fs-data.sh','boot-completed.sh',
      'uninstall.sh','sepolicy.rule','cnss_diag_off.conf','cnss_diag_always_on_off.conf',
-     'webroot/index.html']
+     'webroot/index.html',
+     # v2.3.39：三脚本 source lib/common.sh（缺它开机全脚本报错）；WebUI 拆出的两个 assets
+     'lib/common.sh','webroot/assets/features.js','webroot/assets/app-core.js']
 z=zipfile.ZipFile(OUT); names=z.namelist()
 print("\n── CI 必需文件 ──")
 bad=0

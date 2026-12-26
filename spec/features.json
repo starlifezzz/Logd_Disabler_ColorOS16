@@ -1,0 +1,317 @@
+{
+  "version": 2,
+  "keys": [
+    "disable_logd",
+    "block_ota",
+    "lock_developer_options",
+    "block_ads_and_tracking",
+    "kill_redundant_processes",
+    "system_prop_toggles",
+    "memory_io_optimization",
+    "disable_health_services",
+    "disable_network_monitoring",
+    "disable_gamespace",
+    "disable_wallet_services",
+    "disable_backup_services",
+    "disable_ai_assistants",
+    "disable_voice_assistants",
+    "disable_theme_services",
+    "disable_network_optimization",
+    "disable_security_services",
+    "disable_media_services",
+    "disable_system_tools",
+    "disable_speedview",
+    "disable_quick_search",
+    "disable_app_recover",
+    "disable_notification_mgr",
+    "disable_device_link",
+    "disable_device_connect",
+    "disable_remote_control",
+    "disable_travel_engine",
+    "disable_settings_related",
+    "disable_screen_services",
+    "disable_wifi_log",
+    "disable_bluetooth_log",
+    "disable_data_collection",
+    "disable_telemetry_cloud",
+    "disable_thermal_control",
+    "block_cloud_hosts",
+    "block_scene_hosts",
+    "block_sdk_telemetry",
+    "bootfix_masterkey"
+  ],
+  "keep_keys": [
+    "block_ota_keep",
+    "block_ads_and_tracking_keep",
+    "disable_health_services_keep",
+    "disable_network_monitoring_keep",
+    "disable_gamespace_keep",
+    "disable_wallet_services_keep",
+    "disable_backup_services_keep",
+    "disable_ai_assistants_keep",
+    "disable_voice_assistants_keep",
+    "disable_theme_services_keep",
+    "disable_network_optimization_keep",
+    "disable_security_services_keep",
+    "disable_media_services_keep",
+    "disable_system_tools_keep",
+    "disable_speedview_keep",
+    "disable_quick_search_keep",
+    "disable_app_recover_keep",
+    "disable_notification_mgr_keep",
+    "disable_device_link_keep",
+    "disable_device_connect_keep",
+    "disable_remote_control_keep",
+    "disable_travel_engine_keep",
+    "disable_telemetry_cloud_keep"
+  ],
+  "default_on": [
+    "bootfix_masterkey"
+  ],
+  "features": [
+    {
+      "key": "bootfix_masterkey",
+      "defaultOn": true
+    },
+    {
+      "key": "disable_logd"
+    },
+    {
+      "key": "block_ota",
+      "pkgs": [
+        "com.oplus.ota",
+        "com.oplus.sau",
+        "com.oplus.cota",
+        "com.oplus.romupdate",
+        "com.oplus.upgradeguide"
+      ]
+    },
+    {
+      "key": "lock_developer_options"
+    },
+    {
+      "key": "kill_redundant_processes"
+    },
+    {
+      "key": "system_prop_toggles"
+    },
+    {
+      "key": "disable_wifi_log"
+    },
+    {
+      "key": "disable_bluetooth_log"
+    },
+    {
+      "key": "disable_data_collection"
+    },
+    {
+      "key": "block_ads_and_tracking",
+      "pkgs": [
+        "com.oplus.statistics.rom",
+        "com.oplus.onetrace",
+        "com.oplus.midas",
+        "com.oplus.qualityprotect"
+      ]
+    },
+    {
+      "key": "disable_telemetry_cloud",
+      "pkgs": [
+        "com.heytap.htms",
+        "com.heytap.mcs",
+        "com.heytap.mydevices",
+        "com.oplus.pantanal.ums",
+        "com.oppo.ctautoregist",
+        "com.oplus.thirdkit"
+      ]
+    },
+    {
+      "key": "block_cloud_hosts"
+    },
+    {
+      "key": "block_scene_hosts"
+    },
+    {
+      "key": "block_sdk_telemetry"
+    },
+    {
+      "key": "memory_io_optimization"
+    },
+    {
+      "key": "disable_thermal_control"
+    },
+    {
+      "key": "disable_health_services",
+      "pkgs": [
+        "com.oplus.healthservice"
+      ]
+    },
+    {
+      "key": "disable_network_monitoring",
+      "pkgs": [
+        "com.oplus.trafficmonitor",
+        "com.oplus.dmp"
+      ]
+    },
+    {
+      "key": "disable_gamespace",
+      "pkgs": [
+        "com.oplus.games",
+        "com.oplus.cosa"
+      ]
+    },
+    {
+      "key": "disable_wallet_services",
+      "pkgs": [
+        "com.oplus.pay",
+        "com.coloros.securepay"
+      ]
+    },
+    {
+      "key": "disable_backup_services",
+      "pkgs": [
+        "com.oplus.wifibackuprestore",
+        "com.heytap.cloud"
+      ]
+    },
+    {
+      "key": "disable_ai_assistants",
+      "pkgs": [
+        "com.oplus.aimemory",
+        "com.oplus.aiunit",
+        "com.oplus.aiwidgets",
+        "com.oplus.aiwriter",
+        "com.oplus.metis",
+        "com.oplus.obrain",
+        "com.oplus.deepthinker",
+        "com.coloros.colordirectservice"
+      ]
+    },
+    {
+      "key": "disable_voice_assistants",
+      "pkgs": [
+        "com.oplus.ovoicemanager",
+        "com.oplus.ovoicemanager.wakeup",
+        "com.heytap.speechassist",
+        "com.oplus.ttsaccessibilityengine"
+      ]
+    },
+    {
+      "key": "disable_theme_services",
+      "pkgs": [
+        "com.oplus.themestore",
+        "com.heytap.themestore",
+        "com.oplus.keyguard.clock.magazine",
+        "com.oplus.keyguard.clock.gallery",
+        "com.oplus.keyguard.clock.graffiti",
+        "com.oplus.keyguard.personality.clocks",
+        "com.oplus.keyguard.style.widgets",
+        "com.heytap.pictorial"
+      ]
+    },
+    {
+      "key": "disable_network_optimization",
+      "pkgs": [
+        "com.oplus.networksense",
+        "com.oplus.cellularqoe",
+        "com.oplus.tai.wifiqoe",
+        "com.oplus.tai.borderpresearch",
+        "com.oplus.nearcomm"
+      ]
+    },
+    {
+      "key": "disable_security_services",
+      "pkgs": [
+        "com.oplus.securitykeyboard",
+        "com.coloros.securityguard"
+      ]
+    },
+    {
+      "key": "disable_media_services",
+      "pkgs": [
+        "com.oplus.screenrecorder",
+        "com.coloros.karaoke",
+        "com.oplus.mediacontroller",
+        "com.oplus.mediaturbo"
+      ]
+    },
+    {
+      "key": "disable_system_tools",
+      "pkgs": [
+        "com.oplus.powermonitor",
+        "com.oplus.audiomonitor",
+        "com.oplus.logkit",
+        "com.oplus.engineermode",
+        "com.oplus.crashbox",
+        "com.oplus.contentportal",
+        "com.oplus.postmanservice",
+        "com.oplus.subsys",
+        "com.oplus.engineernetwork"
+      ]
+    },
+    {
+      "key": "disable_app_recover",
+      "subGroupKey": "disable_settings_related",
+      "pkgs": [
+        "com.oplus.apprecover"
+      ],
+      "subGroup": "设置相关"
+    },
+    {
+      "key": "disable_notification_mgr",
+      "subGroupKey": "disable_settings_related",
+      "pkgs": [
+        "com.oplus.notificationmanager"
+      ],
+      "subGroup": "设置相关"
+    },
+    {
+      "key": "disable_remote_control",
+      "subGroupKey": "disable_settings_related",
+      "pkgs": [
+        "com.oplus.remotecontrol"
+      ],
+      "subGroup": "设置相关"
+    },
+    {
+      "key": "disable_travel_engine",
+      "subGroupKey": "disable_settings_related",
+      "pkgs": [
+        "com.oplus.travelengine"
+      ],
+      "subGroup": "设置相关"
+    },
+    {
+      "key": "disable_device_link",
+      "subGroupKey": "disable_settings_related",
+      "pkgs": [
+        "com.heytap.accessory"
+      ],
+      "subGroup": "设置相关"
+    },
+    {
+      "key": "disable_device_connect",
+      "subGroupKey": "disable_settings_related",
+      "pkgs": [
+        "com.oplus.linker"
+      ],
+      "subGroup": "设置相关"
+    },
+    {
+      "key": "disable_speedview",
+      "subGroupKey": "disable_screen_services",
+      "pkgs": [
+        "com.coloros.ocs.opencapabilityservice",
+        "com.coloros.assistantscreen"
+      ],
+      "subGroup": "屏幕服务"
+    },
+    {
+      "key": "disable_quick_search",
+      "subGroupKey": "disable_screen_services",
+      "pkgs": [
+        "com.heytap.quicksearchbox"
+      ],
+      "subGroup": "屏幕服务"
+    }
+  ]
+}
